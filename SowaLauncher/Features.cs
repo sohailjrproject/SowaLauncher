@@ -149,6 +149,92 @@ public partial class LauncherForm
 			catch { }
 		};
 		card.Controls.Add(saveBtn);
+		Panel picPanel = new Panel();
+		picPanel.Location = new Point(24, 24);
+		picPanel.Size = new Size(84, 84);
+		picPanel.BackColor = Color.Transparent;
+		picPanel.Cursor = Cursors.Hand;
+		picPanel.Paint += delegate(object sender, PaintEventArgs e)
+		{
+			e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+			string pic = Path.Combine(DataDir, "profile-picture.png");
+			if (File.Exists(pic))
+			{
+				try
+				{
+					using (Image img = Image.FromFile(pic))
+					using (System.Drawing.Drawing2D.GraphicsPath clip = new System.Drawing.Drawing2D.GraphicsPath())
+					{
+						clip.AddEllipse(0, 0, 84, 84);
+						e.Graphics.SetClip(clip);
+						e.Graphics.DrawImage(img, 0, 0, 84, 84);
+						e.Graphics.ResetClip();
+					}
+					return;
+				}
+				catch { }
+			}
+			using (SolidBrush brush = new SolidBrush(Theme.Pink)) e.Graphics.FillEllipse(brush, 0, 0, 84, 84);
+			TextRenderer.DrawText(e.Graphics, ProfileName.Substring(0, 1).ToUpperInvariant(), Theme.Display(30f), new Rectangle(0, 0, 84, 84), Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+		};
+		EventHandler pickPic = delegate
+		{
+			using (OpenFileDialog dialog = new OpenFileDialog())
+			{
+				dialog.Filter = "Pictures|*.png;*.jpg;*.jpeg;*.bmp;*.gif";
+				dialog.Title = "Choose your profile picture";
+				if (dialog.ShowDialog(this) == DialogResult.OK)
+				{
+					try
+					{
+						Directory.CreateDirectory(DataDir);
+						using (Image img = Image.FromFile(dialog.FileName))
+						{
+							img.Save(Path.Combine(DataDir, "profile-picture.png"), System.Drawing.Imaging.ImageFormat.Png);
+						}
+						picPanel.Invalidate();
+						ShowToast("PROFILE PICTURE SAVED");
+					}
+					catch (Exception ex) { MessageBox.Show(this, ex.Message, "SOWA Profile", MessageBoxButtons.OK, MessageBoxIcon.Hand); }
+				}
+			}
+		};
+		picPanel.Click += pickPic;
+		card.Controls.Add(picPanel);
+		picPanel.BringToFront();
+		GlowButton picBtn = new GlowButton();
+		picBtn.Text = "📷 ADD PICTURE";
+		picBtn.AccentColor = Theme.Pink;
+		picBtn.Filled = false;
+		picBtn.Size = new Size(150, 34);
+		picBtn.Location = new Point(512, 102);
+		picBtn.Click += pickPic;
+		card.Controls.Add(picBtn);
+		TextBox bioBox = new TextBox();
+		bioBox.Location = new Point(128, 142);
+		bioBox.Size = new Size(534, 26);
+		bioBox.Font = Theme.Body(9.5f);
+		bioBox.BackColor = Theme.Panel;
+		bioBox.ForeColor = Theme.Text;
+		bioBox.BorderStyle = BorderStyle.FixedSingle;
+		try
+		{
+			string bioFile = Path.Combine(DataDir, "profile-bio.txt");
+			bioBox.Text = File.Exists(bioFile) ? File.ReadAllText(bioFile) : "";
+		}
+		catch { }
+		card.Controls.Add(bioBox);
+		GlowButton bioBtn = new GlowButton();
+		bioBtn.Text = "SAVE BIO";
+		bioBtn.AccentColor = Theme.Pink;
+		bioBtn.Filled = true;
+		bioBtn.Size = new Size(110, 30);
+		bioBtn.Location = new Point(552, 140);
+		bioBtn.Click += delegate
+		{
+			try { Directory.CreateDirectory(DataDir); File.WriteAllText(Path.Combine(DataDir, "profile-bio.txt"), bioBox.Text.Trim()); ShowToast("BIO SAVED"); } catch { }
+		};
+		card.Controls.Add(bioBtn);
 		profilePanel.Controls.Add(card);
 		Panel accounts = new Panel();
 		accounts.Size = new Size(760, 210);
@@ -902,5 +988,96 @@ public partial class LauncherForm
 			PlayLocalSong(songs[index]);
 		}
 		catch { }
+	}
+
+	private Panel notificationBell;
+
+	private Panel BuildNotificationBell()
+	{
+		notificationBell = new Panel();
+		notificationBell.Size = new Size(34, 34);
+		notificationBell.Top = 11;
+		notificationBell.BackColor = Color.Transparent;
+		notificationBell.Cursor = Cursors.Hand;
+		notificationBell.AccessibleName = "Notifications";
+		notificationBell.Paint += delegate(object sender, PaintEventArgs e)
+		{
+			e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+			TextRenderer.DrawText(e.Graphics, "🔔", Theme.Body(14f), new Rectangle(0, 2, 34, 30), Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+			if (Updater.UpdateAvailable)
+			{
+				using (SolidBrush brush = new SolidBrush(Color.FromArgb(255, 45, 72)))
+					e.Graphics.FillEllipse(brush, 21, 3, 11, 11);
+				using (Pen pen = new Pen(Theme.Bg, 1.5f))
+					e.Graphics.DrawEllipse(pen, 21, 3, 11, 11);
+			}
+		};
+		notificationBell.Click += delegate { ShowNotifications(); };
+		Updater.OnUpdateAvailable = delegate
+		{
+			if (notificationBell != null) notificationBell.Invalidate();
+			ShowToast("UPDATE AVAILABLE — TAP THE BELL 🔔");
+		};
+		return notificationBell;
+	}
+
+	private void ShowNotifications()
+	{
+		Form dialog = new Form();
+		dialog.Text = "Notifications";
+		dialog.Size = new Size(440, 300);
+		dialog.StartPosition = FormStartPosition.CenterParent;
+		dialog.BackColor = Theme.Bg;
+		dialog.FormBorderStyle = FormBorderStyle.FixedDialog;
+		dialog.MaximizeBox = false;
+		dialog.MinimizeBox = false;
+		Label title = new Label();
+		title.Text = "🔔 Notifications";
+		title.Font = Theme.Display(16f);
+		title.ForeColor = Theme.Text;
+		title.Location = new Point(24, 20);
+		title.Size = new Size(380, 30);
+		dialog.Controls.Add(title);
+		Label body = new Label();
+		body.Font = Theme.Body(11f);
+		body.ForeColor = Theme.Muted;
+		body.Location = new Point(24, 64);
+		body.Size = new Size(390, 90);
+		if (Updater.UpdateAvailable)
+			body.Text = "🔴 Update available!\n\nYou're on SOWA v" + Updater.CurrentVersion.ToString(3) + ".\nSOWA v" + Updater.LatestVersion.ToString(3) + " is ready to install.";
+		else if (Updater.LatestVersion != null)
+			body.Text = "✅ You're up to date.\n\nYou're on SOWA v" + Updater.CurrentVersion.ToString(3) + " — that's the newest version.";
+		else
+			body.Text = "You're on SOWA v" + Updater.CurrentVersion.ToString(3) + ".\n\nTap Check to see if a newer update is out.";
+		dialog.Controls.Add(body);
+		GlowButton actionBtn = new GlowButton();
+		actionBtn.Text = Updater.UpdateAvailable ? "⬇ UPDATE NOW" : "CHECK FOR UPDATES";
+		actionBtn.AccentColor = Theme.Pink;
+		actionBtn.Filled = true;
+		actionBtn.Size = new Size(200, 40);
+		actionBtn.Location = new Point(24, 190);
+		actionBtn.Click += delegate
+		{
+			if (Updater.UpdateAvailable && Updater.LatestDownloadUrl != null)
+			{
+				dialog.Close();
+				Updater.DownloadAndInstall(this, Updater.LatestDownloadUrl);
+			}
+			else
+			{
+				dialog.Close();
+				Updater.CheckInBackground(this, true);
+			}
+		};
+		dialog.Controls.Add(actionBtn);
+		GlowButton closeBtn = new GlowButton();
+		closeBtn.Text = "CLOSE";
+		closeBtn.AccentColor = Theme.Pink;
+		closeBtn.Filled = false;
+		closeBtn.Size = new Size(110, 40);
+		closeBtn.Location = new Point(240, 190);
+		closeBtn.Click += delegate { dialog.Close(); };
+		dialog.Controls.Add(closeBtn);
+		dialog.ShowDialog(this);
 	}
 }

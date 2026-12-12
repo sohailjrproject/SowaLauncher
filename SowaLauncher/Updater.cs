@@ -13,6 +13,11 @@ namespace SowaLauncher
 	{
 		public const string Repo = "sohailjrproject/sowalauncher";
 
+		public static Version LatestVersion;
+		public static string LatestDownloadUrl;
+		public static Action OnUpdateAvailable;
+		public static bool UpdateAvailable { get { return LatestVersion != null && LatestVersion > CurrentVersion; } }
+
 		public static Version CurrentVersion
 		{
 			get { return Assembly.GetExecutingAssembly().GetName().Version; }
@@ -48,21 +53,24 @@ namespace SowaLauncher
 						if (tellIfCurrent) Notify(owner, "Couldn't check for updates right now.");
 						return;
 					}
+					LatestVersion = latest;
+					LatestDownloadUrl = downloadUrl;
 					if (latest <= CurrentVersion)
 					{
 						if (tellIfCurrent) Notify(owner, "SOWA is up to date (v" + CurrentVersion.ToString(3) + ").");
 						return;
 					}
-					owner.BeginInvoke((MethodInvoker)delegate
+					try { owner.BeginInvoke((MethodInvoker)delegate { if (OnUpdateAvailable != null) OnUpdateAvailable(); }); } catch { }
+					if (tellIfCurrent)
 					{
-						DialogResult result = MessageBox.Show(owner,
-							"A new version of SOWA is available!\n\nYou have v" + CurrentVersion.ToString(3) + " — v" + latest.ToString(3) + " is ready.\n\nUpdate now? SOWA will restart by itself.",
-							"SOWA Update", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
-						if (result == DialogResult.Yes)
+						owner.BeginInvoke((MethodInvoker)delegate
 						{
-							DownloadAndInstall(owner, downloadUrl);
-						}
-					});
+							DialogResult result = MessageBox.Show(owner,
+								"A new version of SOWA is available!\n\nYou have v" + CurrentVersion.ToString(3) + " — v" + latest.ToString(3) + " is ready.\n\nUpdate now? SOWA will restart by itself.",
+								"SOWA Update", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+							if (result == DialogResult.Yes) DownloadAndInstall(owner, downloadUrl);
+						});
+					}
 				}
 				catch
 				{
@@ -85,7 +93,7 @@ namespace SowaLauncher
 			catch { }
 		}
 
-		private static void DownloadAndInstall(Form owner, string url)
+		public static void DownloadAndInstall(Form owner, string url)
 		{
 			Thread thread = new Thread((ThreadStart)delegate
 			{
