@@ -916,7 +916,7 @@ public partial class LauncherForm : Form
 		Panel panel3 = CreateSettingsCard("SHORTCUTS", "Ctrl+N  add game     Ctrl+F  search     F5  refresh     Esc  clear search", 96);
 		panel3.Controls[1].Font = Theme.Body(9f);
 		settingsPanel.Controls.Add(panel3);
-		Panel value = CreateSettingsCard("ABOUT", "SOWA 12.0 - your PC launcher for games, Xbox and music.\nDrag games in to add them. No accounts, no telemetry.", 128);
+		Panel value = CreateSettingsCard("ABOUT", "SOWA 13.0 - your PC launcher for games, Xbox and music.\nDrag games in to add them. No accounts, no telemetry.", 128);
 		settingsPanel.Controls.Add(value);
 		Panel updateCard = CreateSettingsCard("UPDATES", "SOWA checks GitHub for new versions when it opens and asks before updating.", 128);
 		GlowButton updateButton = new GlowButton();
@@ -1225,6 +1225,7 @@ public partial class LauncherForm : Form
 		albumBtn.Click += delegate { CreateAlbum(); };
 		playerCard.Controls.Add(albumBtn);
 		BuildMusicPlayerBar(playerCard);
+		musicPanel.Controls.SetChildIndex(playerCard, musicPanel.Controls.Count - 1);
 		musicPanel.Controls.Add(playerCard);
 		Label libLabel = new Label();
 		libLabel.Text = "Listen again";
@@ -1641,8 +1642,7 @@ public partial class LauncherForm : Form
 					client.Headers[HttpRequestHeader.UserAgent] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)";
 					json = client.DownloadString("https://store.steampowered.com/api/featuredcategories/?cc=US&l=en");
 				}
-				int start = json.IndexOf("\"top_sellers\"");
-				if (start >= 0) json = json.Substring(start);
+				// all categories: top sellers, new releases, specials, coming soon
 				foreach (Match block in Regex.Matches(json, "\\{\"id\":(\\d+),\"type\":0,\"name\":\"((?:[^\"\\\\]|\\\\.)*)\".*?\"final_price\":(\\d+).*?\"header_image\":\"([^\"]+)\"", RegexOptions.Singleline))
 				{
 					string gameName = block.Groups[2].Value;
@@ -1652,7 +1652,7 @@ public partial class LauncherForm : Form
 					if (dupe) continue;
 					string price = block.Groups[3].Value == "0" ? "Free" : "$" + (int.Parse(block.Groups[3].Value) / 100.0).ToString("0.00");
 					items.Add(new string[] { block.Groups[1].Value, block.Groups[2].Value, price, block.Groups[4].Value.Replace("\\/", "/") });
-					if (items.Count >= 24) break;
+					if (items.Count >= 60) break;
 				}
 			}
 			catch { }

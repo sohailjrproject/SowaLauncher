@@ -212,7 +212,7 @@ public partial class LauncherForm
 		card.Controls.Add(picBtn);
 		TextBox bioBox = new TextBox();
 		bioBox.Location = new Point(128, 142);
-		bioBox.Size = new Size(534, 26);
+		bioBox.Size = new Size(400, 26);
 		bioBox.Font = Theme.Body(9.5f);
 		bioBox.BackColor = Theme.Panel;
 		bioBox.ForeColor = Theme.Text;
@@ -229,7 +229,7 @@ public partial class LauncherForm
 		bioBtn.AccentColor = Theme.Pink;
 		bioBtn.Filled = true;
 		bioBtn.Size = new Size(110, 30);
-		bioBtn.Location = new Point(552, 140);
+		bioBtn.Location = new Point(540, 138);
 		bioBtn.Click += delegate
 		{
 			try { Directory.CreateDirectory(DataDir); File.WriteAllText(Path.Combine(DataDir, "profile-bio.txt"), bioBox.Text.Trim()); ShowToast("BIO SAVED"); } catch { }
@@ -276,7 +276,14 @@ public partial class LauncherForm
 			linkBtn.Filled = true;
 			linkBtn.Size = new Size(100, 32);
 			linkBtn.Location = new Point(620, 50 + i * 50);
-			linkBtn.Click += delegate { OpenUrl(url); };
+			string accountName = links[i][0];
+			string linkedUser = LinkedAccountUser(accountName);
+			if (linkedUser != null)
+			{
+				linkBtn.Text = "✓ LINKED";
+				desc.Text = "Linked as " + linkedUser;
+			}
+			linkBtn.Click += delegate { LinkAccount(accountName, url, linkBtn, desc); };
 			accounts.Controls.Add(linkBtn);
 		}
 		profilePanel.Controls.Add(accounts);
@@ -1078,6 +1085,122 @@ public partial class LauncherForm
 		closeBtn.Location = new Point(240, 190);
 		closeBtn.Click += delegate { dialog.Close(); };
 		dialog.Controls.Add(closeBtn);
+		dialog.ShowDialog(this);
+	}
+
+	private string LinkedAccountUser(string account)
+	{
+		try
+		{
+			string file = Path.Combine(DataDir, "linked-accounts.txt");
+			if (!File.Exists(file)) return null;
+			foreach (string line in File.ReadAllLines(file))
+			{
+				string[] parts = line.Split('|');
+				if (parts.Length == 2 && parts[0] == account && parts[1].Trim().Length > 0) return parts[1].Trim();
+			}
+		}
+		catch { }
+		return null;
+	}
+
+	private void LinkAccount(string account, string url, GlowButton linkBtn, Label desc)
+	{
+		Form dialog = new Form();
+		dialog.Text = "Link " + account;
+		dialog.Size = new Size(460, 320);
+		dialog.StartPosition = FormStartPosition.CenterParent;
+		dialog.BackColor = Theme.Bg;
+		dialog.FormBorderStyle = FormBorderStyle.FixedDialog;
+		dialog.MaximizeBox = false;
+		dialog.MinimizeBox = false;
+		Label title = new Label();
+		title.Text = "Link your " + account + " account";
+		title.Font = Theme.Display(15f);
+		title.ForeColor = Theme.Text;
+		title.Location = new Point(24, 20);
+		title.Size = new Size(400, 28);
+		dialog.Controls.Add(title);
+		Label body = new Label();
+		body.Text = "1. Tap Open sign-in and log in to " + account + ".\n2. Come back here, type your username, tap Save link.\n\nSOWA never sees your password — sign-in happens on " + account + "'s own page.";
+		body.Font = Theme.Body(10f);
+		body.ForeColor = Theme.Muted;
+		body.Location = new Point(24, 58);
+		body.Size = new Size(410, 76);
+		dialog.Controls.Add(body);
+		GlowButton openBtn = new GlowButton();
+		openBtn.Text = "OPEN " + account.ToUpperInvariant() + " SIGN-IN";
+		openBtn.AccentColor = Theme.Pink;
+		openBtn.Filled = false;
+		openBtn.Size = new Size(240, 38);
+		openBtn.Location = new Point(24, 142);
+		openBtn.Click += delegate { OpenUrl(url); };
+		dialog.Controls.Add(openBtn);
+		TextBox userBox = new TextBox();
+		userBox.Location = new Point(24, 196);
+		userBox.Size = new Size(260, 32);
+		userBox.Font = Theme.Body(11f);
+		userBox.BackColor = Theme.Panel;
+		userBox.ForeColor = Theme.Text;
+		userBox.BorderStyle = BorderStyle.FixedSingle;
+		string existing = LinkedAccountUser(account);
+		if (existing != null) userBox.Text = existing;
+		dialog.Controls.Add(userBox);
+		GlowButton saveBtn = new GlowButton();
+		saveBtn.Text = "✓ SAVE LINK";
+		saveBtn.AccentColor = Theme.Pink;
+		saveBtn.Filled = true;
+		saveBtn.Size = new Size(140, 38);
+		saveBtn.Location = new Point(24, 240);
+		saveBtn.Click += delegate
+		{
+			string username = userBox.Text.Trim();
+			if (username.Length == 0) { MessageBox.Show(dialog, "Type your " + account + " username first.", "SOWA", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+			try
+			{
+				Directory.CreateDirectory(DataDir);
+				string file = Path.Combine(DataDir, "linked-accounts.txt");
+				List<string> lines = new List<string>();
+				if (File.Exists(file))
+				{
+					foreach (string line in File.ReadAllLines(file))
+						if (!line.StartsWith(account + "|")) lines.Add(line);
+				}
+				lines.Add(account + "|" + username);
+				File.WriteAllLines(file, lines.ToArray());
+			}
+			catch { }
+			linkBtn.Text = "✓ LINKED";
+			desc.Text = "Linked as " + username;
+			ShowToast(account.ToUpperInvariant() + " LINKED ✓");
+			dialog.Close();
+		};
+		dialog.Controls.Add(saveBtn);
+		GlowButton unlinkBtn = new GlowButton();
+		unlinkBtn.Text = "UNLINK";
+		unlinkBtn.AccentColor = Theme.Pink;
+		unlinkBtn.Filled = false;
+		unlinkBtn.Size = new Size(110, 38);
+		unlinkBtn.Location = new Point(180, 240);
+		unlinkBtn.Click += delegate
+		{
+			try
+			{
+				string file = Path.Combine(DataDir, "linked-accounts.txt");
+				if (File.Exists(file))
+				{
+					List<string> lines = new List<string>();
+					foreach (string line in File.ReadAllLines(file))
+						if (!line.StartsWith(account + "|")) lines.Add(line);
+					File.WriteAllLines(file, lines.ToArray());
+				}
+			}
+			catch { }
+			linkBtn.Text = "LINK";
+			desc.Text = "Link your " + account + " account";
+			dialog.Close();
+		};
+		dialog.Controls.Add(unlinkBtn);
 		dialog.ShowDialog(this);
 	}
 }
