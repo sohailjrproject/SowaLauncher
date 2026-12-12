@@ -45,7 +45,7 @@ public class NavButton : Control
 		Rectangle r = new Rectangle(0, 0, base.Width, base.Height);
 		if (selected)
 		{
-			using (GraphicsPath path = Theme.Round(r, 10))
+			using (GraphicsPath path = Theme.Round(r, 12))
 			using (SolidBrush brush = new SolidBrush(Theme.Alpha(Color.White, 22)))
 			{
 				e.Graphics.FillPath(brush, path);
@@ -53,7 +53,7 @@ public class NavButton : Control
 		}
 		else if (hover)
 		{
-			using (GraphicsPath path = Theme.Round(r, 10))
+			using (GraphicsPath path = Theme.Round(r, 12))
 			using (SolidBrush brush = new SolidBrush(Theme.Alpha(Color.White, 13)))
 			{
 				e.Graphics.FillPath(brush, path);

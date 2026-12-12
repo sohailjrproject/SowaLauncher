@@ -427,11 +427,18 @@ public partial class LauncherForm : Form
 		label.AutoSize = true;
 		label.Location = new Point(16, 20);
 		sidebar.Controls.Add(label);
+		Label menuLabel = new Label();
+		menuLabel.Text = "MENU";
+		menuLabel.Font = Theme.Body(7.5f, FontStyle.Bold);
+		menuLabel.ForeColor = Theme.Muted;
+		menuLabel.AutoSize = true;
+		menuLabel.Location = new Point(16, 40);
+		sidebar.Controls.Add(menuLabel);
 		navLibrary = new NavButton();
 		navLibrary.Text = "Library";
 		navLibrary.IconKind = "library";
-		navLibrary.Location = new Point(8, 44);
-		navLibrary.Size = new Size(232, 34);
+		navLibrary.Location = new Point(8, 64);
+		navLibrary.Size = new Size(232, 44);
 		navLibrary.Selected = true;
 		navLibrary.Click += delegate
 		{
@@ -441,8 +448,8 @@ public partial class LauncherForm : Form
 		navFavorites = new NavButton();
 		navFavorites.Text = "Favorites";
 		navFavorites.IconKind = "favorites";
-		navFavorites.Location = new Point(8, 80);
-		navFavorites.Size = new Size(232, 34);
+		navFavorites.Location = new Point(8, 112);
+		navFavorites.Size = new Size(232, 44);
 		navFavorites.Click += delegate
 		{
 			ShowView("favorites");
@@ -451,8 +458,8 @@ public partial class LauncherForm : Form
 		navSettings = new NavButton();
 		navSettings.Text = "Settings";
 		navSettings.IconKind = "settings";
-		navSettings.Location = new Point(8, 260);
-		navSettings.Size = new Size(232, 34);
+		navSettings.Location = new Point(8, 352);
+		navSettings.Size = new Size(232, 44);
 		navSettings.Click += delegate
 		{
 			ShowView("settings");
@@ -461,40 +468,40 @@ public partial class LauncherForm : Form
 		navStore = new NavButton();
 		navStore.Text = "Store";
 		navStore.IconKind = "library";
-		navStore.Location = new Point(8, 116);
-		navStore.Size = new Size(232, 34);
+		navStore.Location = new Point(8, 160);
+		navStore.Size = new Size(232, 44);
 		navStore.Click += delegate { ShowView("store"); };
 		sidebar.Controls.Add(navStore);
 		navXbox = new NavButton();
 		navXbox.Text = "Xbox";
 		navXbox.IconKind = "xbox";
-		navXbox.Location = new Point(8, 152);
-		navXbox.Size = new Size(232, 34);
+		navXbox.Location = new Point(8, 208);
+		navXbox.Size = new Size(232, 44);
 		navXbox.Click += delegate { ShowView("xbox"); };
 		sidebar.Controls.Add(navXbox);
 		navMusic = new NavButton();
 		navMusic.Text = "Music";
 		navMusic.IconKind = "music";
-		navMusic.Location = new Point(8, 188);
-		navMusic.Size = new Size(232, 34);
+		navMusic.Location = new Point(8, 256);
+		navMusic.Size = new Size(232, 44);
 		navMusic.Click += delegate { ShowView("music"); };
 		sidebar.Controls.Add(navMusic);
 		navProfile = new NavButton();
 		navProfile.Text = "Profile";
 		navProfile.IconKind = "favorites";
-		navProfile.Location = new Point(8, 224);
-		navProfile.Size = new Size(232, 34);
+		navProfile.Location = new Point(8, 304);
+		navProfile.Size = new Size(232, 44);
 		navProfile.Click += delegate { ShowView("profile"); };
 		sidebar.Controls.Add(navProfile);
 		Label gamesLabel = new Label();
-		gamesLabel.Text = "GAMES";
+		gamesLabel.Text = "YOUR GAMES";
 		gamesLabel.Font = Theme.Body(7.5f, FontStyle.Bold);
 		gamesLabel.ForeColor = Theme.Muted;
 		gamesLabel.AutoSize = true;
-		gamesLabel.Location = new Point(16, 310);
+		gamesLabel.Location = new Point(16, 412);
 		sidebar.Controls.Add(gamesLabel);
 		sidebarGamesPanel = new FlowLayoutPanel();
-		sidebarGamesPanel.Location = new Point(8, 332);
+		sidebarGamesPanel.Location = new Point(8, 434);
 		sidebarGamesPanel.Size = new Size(232, 360);
 		sidebarGamesPanel.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left;
 		sidebarGamesPanel.FlowDirection = FlowDirection.TopDown;
@@ -600,7 +607,7 @@ public partial class LauncherForm : Form
 		};
 		titleLabel = new Label();
 		titleLabel.Text = "Library";
-		titleLabel.Font = Theme.Display(28f);
+		titleLabel.Font = Theme.Display(24f);
 		titleLabel.ForeColor = Theme.Text;
 		titleLabel.AutoSize = true;
 		titleLabel.Location = new Point(0, 0);
@@ -901,7 +908,7 @@ public partial class LauncherForm : Form
 		Panel panel3 = CreateSettingsCard("SHORTCUTS", "Ctrl+N  add game     Ctrl+F  search     F5  refresh     Esc  clear search", 96);
 		panel3.Controls[1].Font = Theme.Body(9f);
 		settingsPanel.Controls.Add(panel3);
-		Panel value = CreateSettingsCard("ABOUT", "SOWA 8.0 - your PC launcher for games, Xbox and music.\nDrag games in to add them. No accounts, no telemetry.", 128);
+		Panel value = CreateSettingsCard("ABOUT", "SOWA 9.0 - your PC launcher for games, Xbox and music.\nDrag games in to add them. No accounts, no telemetry.", 128);
 		settingsPanel.Controls.Add(value);
 		Panel updateCard = CreateSettingsCard("UPDATES", "SOWA checks GitHub for new versions when it opens and asks before updating.", 128);
 		GlowButton updateButton = new GlowButton();
@@ -1130,7 +1137,7 @@ public partial class LauncherForm : Form
 		searchCard.BackColor = Theme.Card;
 		searchCard.Margin = new Padding(0, 0, 0, 14);
 		Label searchTitle = new Label();
-		searchTitle.Text = "Music plays right here in SOWA — search, play, save to your albums";
+		searchTitle.Text = "Good vibes only — search, play and save your songs";
 		searchTitle.Font = Theme.Display(11f);
 		searchTitle.ForeColor = Theme.Text;
 		searchTitle.Location = new Point(18, 12);
@@ -1149,7 +1156,7 @@ public partial class LauncherForm : Form
 		};
 		searchCard.Controls.Add(musicSearchBox);
 		GlowButton playBtn = new GlowButton();
-		playBtn.Text = "▶  PLAY IN APP";
+		playBtn.Text = "▶  Play";
 		playBtn.AccentColor = Theme.Green;
 		playBtn.Filled = true;
 		playBtn.Size = new Size(150, 34);
@@ -1157,7 +1164,7 @@ public partial class LauncherForm : Form
 		playBtn.Click += delegate { PlayYouTubeSearch(); };
 		searchCard.Controls.Add(playBtn);
 		GlowButton resultsBtn = new GlowButton();
-		resultsBtn.Text = "SEARCH";
+		resultsBtn.Text = "More";
 		resultsBtn.AccentColor = Theme.Cyan;
 		resultsBtn.Filled = false;
 		resultsBtn.Size = new Size(100, 34);
@@ -1178,7 +1185,7 @@ public partial class LauncherForm : Form
 		nowPlayingLabel.Size = new Size(560, 22);
 		playerCard.Controls.Add(nowPlayingLabel);
 		GlowButton pauseBtn = new GlowButton();
-		pauseBtn.Text = "PAUSE / RESUME";
+		pauseBtn.Text = "⏯  Play / Pause";
 		pauseBtn.AccentColor = Theme.Cyan;
 		pauseBtn.Filled = false;
 		pauseBtn.Size = new Size(130, 32);
@@ -1194,7 +1201,7 @@ public partial class LauncherForm : Form
 		stopBtn.Click += delegate { StopMusic(); };
 		playerCard.Controls.Add(stopBtn);
 		GlowButton refreshBtn = new GlowButton();
-		refreshBtn.Text = "REFRESH LIBRARY";
+		refreshBtn.Text = "More";
 		refreshBtn.AccentColor = Theme.Cyan;
 		refreshBtn.Filled = false;
 		refreshBtn.Size = new Size(140, 32);
@@ -1202,7 +1209,7 @@ public partial class LauncherForm : Form
 		refreshBtn.Click += delegate { RefreshMusicLibrary(); };
 		playerCard.Controls.Add(refreshBtn);
 		GlowButton albumBtn = new GlowButton();
-		albumBtn.Text = "+ CREATE ALBUM";
+		albumBtn.Text = "+ Album";
 		albumBtn.AccentColor = Theme.Pink;
 		albumBtn.Filled = true;
 		albumBtn.Size = new Size(150, 32);
@@ -1211,7 +1218,9 @@ public partial class LauncherForm : Form
 		playerCard.Controls.Add(albumBtn);
 		musicPanel.Controls.Add(playerCard);
 		Label libLabel = new Label();
-		libLabel.Text = "YOUR SAVED MUSIC & ALBUMS  (click a song to play it in the app)";
+		libLabel.Text = "Listen again";
+		libLabel.Font = Theme.Display(15f);
+		libLabel.ForeColor = Theme.Text;
 		libLabel.Font = Theme.Body(8f, FontStyle.Bold);
 		libLabel.ForeColor = Theme.Muted;
 		libLabel.Size = new Size(760, 20);

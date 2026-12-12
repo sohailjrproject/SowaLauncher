@@ -9,39 +9,39 @@ namespace SowaLauncher;
 
 public static class Theme
 {
-	public static readonly Color Bg = Color.FromArgb(0, 0, 0);
+	public static readonly Color Bg = Color.FromArgb(12, 12, 12);
 
-	public static readonly Color Sidebar = Color.FromArgb(10, 10, 12);
+	public static readonly Color Sidebar = Color.FromArgb(16, 16, 16);
 
-	public static readonly Color Panel = Color.FromArgb(28, 28, 30);
+	public static readonly Color Panel = Color.FromArgb(26, 26, 26);
 
-	public static readonly Color Panel2 = Color.FromArgb(44, 44, 46);
+	public static readonly Color Panel2 = Color.FromArgb(34, 34, 34);
 
-	public static readonly Color Card = Color.FromArgb(28, 28, 30);
+	public static readonly Color Card = Color.FromArgb(26, 26, 26);
 
-	public static readonly Color CardHover = Color.FromArgb(38, 38, 41);
+	public static readonly Color CardHover = Color.FromArgb(34, 34, 34);
 
-	public static readonly Color Border = Color.FromArgb(56, 56, 58);
+	public static readonly Color Border = Color.FromArgb(44, 44, 44);
 
-	public static readonly Color BorderStrong = Color.FromArgb(99, 99, 102);
+	public static readonly Color BorderStrong = Color.FromArgb(90, 90, 90);
 
 	public static readonly Color Text = Color.FromArgb(255, 255, 255);
 
-	public static readonly Color Muted = Color.FromArgb(152, 152, 159);
+	public static readonly Color Muted = Color.FromArgb(154, 154, 154);
 
-	public static readonly Color Pink = Color.FromArgb(250, 45, 72);
+	public static readonly Color Pink = Color.FromArgb(230, 120, 94);
 
-	public static readonly Color Violet = Color.FromArgb(198, 30, 55);
+	public static readonly Color Violet = Color.FromArgb(173, 63, 38);
 
-	public static readonly Color Cyan = Color.FromArgb(250, 45, 72);
+	public static readonly Color Cyan = Color.FromArgb(230, 120, 94);
 
 	public static readonly Color Gold = Color.FromArgb(255, 201, 71);
 
-	public static readonly Color Green = Color.FromArgb(250, 45, 72);
+	public static readonly Color Green = Color.FromArgb(230, 120, 94);
 
-	public static readonly Color Red = Color.FromArgb(250, 45, 72);
+	public static readonly Color Red = Color.FromArgb(230, 120, 94);
 
-	public static readonly Color FocusRing = Color.FromArgb(250, 45, 72);
+	public static readonly Color FocusRing = Color.FromArgb(230, 120, 94);
 
 	public static readonly Color Ink = Color.FromArgb(6, 8, 15);
 
@@ -60,7 +60,7 @@ public static class Theme
 
 	public static Font Body(float size, FontStyle style)
 	{
-		return CachedFont("body|" + size + "|" + (int)style, delegate { return new Font("Segoe UI", size, style, GraphicsUnit.Point); });
+		return CachedFont("body|" + size + "|" + (int)style, delegate { return new Font("Poppins", size, style, GraphicsUnit.Point); });
 	}
 
 	private static Font CachedFont(string key, Func<Font> create)
@@ -127,7 +127,7 @@ public static class Theme
 
 	public static Font Display(float size)
 	{
-		return CachedFont("display|" + size, delegate { return new Font("Segoe UI Semibold", size, FontStyle.Bold, GraphicsUnit.Point); });
+		return CachedFont("display|" + size, delegate { return new Font("Poppins", size, FontStyle.Bold, GraphicsUnit.Point); });
 	}
 
 	private static double Luminance(Color c)
