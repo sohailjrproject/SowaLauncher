@@ -916,7 +916,7 @@ public partial class LauncherForm : Form
 		Panel panel3 = CreateSettingsCard("SHORTCUTS", "Ctrl+N  add game     Ctrl+F  search     F5  refresh     Esc  clear search", 96);
 		panel3.Controls[1].Font = Theme.Body(9f);
 		settingsPanel.Controls.Add(panel3);
-		Panel value = CreateSettingsCard("ABOUT", "SOWA 13.1 - your PC launcher for games, Xbox and music.\nDrag games in to add them. No accounts, no telemetry.", 128);
+		Panel value = CreateSettingsCard("ABOUT", "SOWA 13.2 - your PC launcher for games, Xbox and music.\nDrag games in to add them. No accounts, no telemetry.", 128);
 		settingsPanel.Controls.Add(value);
 		Panel updateCard = CreateSettingsCard("UPDATES", "SOWA checks GitHub for new versions when it opens and asks before updating.", 128);
 		GlowButton updateButton = new GlowButton();
