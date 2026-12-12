@@ -13,7 +13,7 @@ using System.Xml.Serialization;
 
 namespace SowaLauncher;
 
-public class LauncherForm : Form
+public partial class LauncherForm : Form
 {
 	private static readonly string DataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SowaLauncher");
 
@@ -70,6 +70,8 @@ public class LauncherForm : Form
 	private NavButton navXbox;
 
 	private NavButton navMusic;
+
+	private NavButton navProfile;
 
 	private FlowLayoutPanel musicPanel;
 
@@ -449,7 +451,7 @@ public class LauncherForm : Form
 		navSettings = new NavButton();
 		navSettings.Text = "Settings";
 		navSettings.IconKind = "settings";
-		navSettings.Location = new Point(8, 224);
+		navSettings.Location = new Point(8, 260);
 		navSettings.Size = new Size(232, 34);
 		navSettings.Click += delegate
 		{
@@ -477,15 +479,22 @@ public class LauncherForm : Form
 		navMusic.Size = new Size(232, 34);
 		navMusic.Click += delegate { ShowView("music"); };
 		sidebar.Controls.Add(navMusic);
+		navProfile = new NavButton();
+		navProfile.Text = "Profile";
+		navProfile.IconKind = "favorites";
+		navProfile.Location = new Point(8, 224);
+		navProfile.Size = new Size(232, 34);
+		navProfile.Click += delegate { ShowView("profile"); };
+		sidebar.Controls.Add(navProfile);
 		Label gamesLabel = new Label();
 		gamesLabel.Text = "GAMES";
 		gamesLabel.Font = Theme.Body(7.5f, FontStyle.Bold);
 		gamesLabel.ForeColor = Theme.Muted;
 		gamesLabel.AutoSize = true;
-		gamesLabel.Location = new Point(16, 274);
+		gamesLabel.Location = new Point(16, 310);
 		sidebar.Controls.Add(gamesLabel);
 		sidebarGamesPanel = new FlowLayoutPanel();
-		sidebarGamesPanel.Location = new Point(8, 296);
+		sidebarGamesPanel.Location = new Point(8, 332);
 		sidebarGamesPanel.Size = new Size(232, 360);
 		sidebarGamesPanel.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left;
 		sidebarGamesPanel.FlowDirection = FlowDirection.TopDown;
@@ -748,6 +757,8 @@ public class LauncherForm : Form
 		BuildXboxPanel();
 		xboxPanel.Resize += delegate { CenterFlowPanel(xboxPanel); };
 		content.Controls.Add(xboxPanel);
+		BuildProfilePanel();
+		content.Controls.Add(profilePanel);
 		BuildMusicPanel();
 		content.Controls.Add(musicPanel);
 		content.Controls.Add(statusLabel);
@@ -890,7 +901,7 @@ public class LauncherForm : Form
 		Panel panel3 = CreateSettingsCard("SHORTCUTS", "Ctrl+N  add game     Ctrl+F  search     F5  refresh     Esc  clear search", 96);
 		panel3.Controls[1].Font = Theme.Body(9f);
 		settingsPanel.Controls.Add(panel3);
-		Panel value = CreateSettingsCard("ABOUT", "SOWA 6.1 - your PC launcher for games, Xbox and music.\nDrag games in to add them. No accounts, no telemetry.", 128);
+		Panel value = CreateSettingsCard("ABOUT", "SOWA 7.0 - your PC launcher for games, Xbox and music.\nDrag games in to add them. No accounts, no telemetry.", 128);
 		settingsPanel.Controls.Add(value);
 		Panel updateCard = CreateSettingsCard("UPDATES", "SOWA checks GitHub for new versions when it opens and asks before updating.", 128);
 		GlowButton updateButton = new GlowButton();
@@ -1119,7 +1130,7 @@ public class LauncherForm : Form
 		searchCard.BackColor = Theme.Card;
 		searchCard.Margin = new Padding(0, 0, 0, 14);
 		Label searchTitle = new Label();
-		searchTitle.Text = "Search music on YouTube — free, no subscription";
+		searchTitle.Text = "Music plays right here in SOWA — search, play, save to your albums";
 		searchTitle.Font = Theme.Display(11f);
 		searchTitle.ForeColor = Theme.Text;
 		searchTitle.Location = new Point(18, 12);
@@ -1138,7 +1149,7 @@ public class LauncherForm : Form
 		};
 		searchCard.Controls.Add(musicSearchBox);
 		GlowButton playBtn = new GlowButton();
-		playBtn.Text = "▶  PLAY TOP RESULT";
+		playBtn.Text = "▶  PLAY IN APP";
 		playBtn.AccentColor = Theme.Green;
 		playBtn.Filled = true;
 		playBtn.Size = new Size(150, 34);
@@ -1146,7 +1157,7 @@ public class LauncherForm : Form
 		playBtn.Click += delegate { PlayYouTubeSearch(); };
 		searchCard.Controls.Add(playBtn);
 		GlowButton resultsBtn = new GlowButton();
-		resultsBtn.Text = "ALL RESULTS";
+		resultsBtn.Text = "SEARCH";
 		resultsBtn.AccentColor = Theme.Cyan;
 		resultsBtn.Filled = false;
 		resultsBtn.Size = new Size(100, 34);
@@ -1190,9 +1201,17 @@ public class LauncherForm : Form
 		refreshBtn.Location = new Point(602, 38);
 		refreshBtn.Click += delegate { RefreshMusicLibrary(); };
 		playerCard.Controls.Add(refreshBtn);
+		GlowButton albumBtn = new GlowButton();
+		albumBtn.Text = "+ CREATE ALBUM";
+		albumBtn.AccentColor = Theme.Pink;
+		albumBtn.Filled = true;
+		albumBtn.Size = new Size(150, 32);
+		albumBtn.Location = new Point(248, 38);
+		albumBtn.Click += delegate { CreateAlbum(); };
+		playerCard.Controls.Add(albumBtn);
 		musicPanel.Controls.Add(playerCard);
 		Label libLabel = new Label();
-		libLabel.Text = "YOUR MUSIC LIBRARY  (from your Windows Music folder — click a song to play)";
+		libLabel.Text = "YOUR SAVED MUSIC & ALBUMS  (click a song to play it in the app)";
 		libLabel.Font = Theme.Body(8f, FontStyle.Bold);
 		libLabel.ForeColor = Theme.Muted;
 		libLabel.Size = new Size(760, 20);
@@ -1214,46 +1233,12 @@ public class LauncherForm : Form
 
 	private void OpenYouTubeResults()
 	{
-		string q = MusicQuery();
-		if (q.Length == 0) { ShowToast("TYPE A SONG FIRST"); return; }
-		try { Process.Start("https://www.youtube.com/results?search_query=" + Uri.EscapeDataString(q + " official audio")); }
-		catch (Exception ex) { MessageBox.Show(this, ex.Message, "SOWA", MessageBoxButtons.OK, MessageBoxIcon.Hand); }
+		SearchMusicInApp();
 	}
 
 	private void PlayYouTubeSearch()
 	{
-		string q = MusicQuery();
-		if (q.Length == 0) { ShowToast("TYPE A SONG FIRST"); return; }
-		ShowToast("SEARCHING YOUTUBE…");
-		System.Threading.Thread thread = new System.Threading.Thread((System.Threading.ThreadStart)delegate
-		{
-			string url = null;
-			try
-			{
-				ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
-				using (WebClient client = new WebClient())
-				{
-					client.Headers[HttpRequestHeader.UserAgent] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)";
-					string html = client.DownloadString("https://www.youtube.com/results?search_query=" + Uri.EscapeDataString(q + " official audio"));
-					Match match = Regex.Match(html, "\"videoId\":\"([A-Za-z0-9_-]{11})\"");
-					if (match.Success) url = "https://www.youtube.com/watch?v=" + match.Groups[1].Value + "&autoplay=1";
-				}
-			}
-			catch { }
-			if (url == null) url = "https://www.youtube.com/results?search_query=" + Uri.EscapeDataString(q + " official audio");
-			try { Process.Start(url); } catch { }
-			try
-			{
-				BeginInvoke((MethodInvoker)delegate
-				{
-					if (nowPlayingLabel != null) nowPlayingLabel.Text = "Playing on YouTube: " + q;
-					ShowToast("PLAYING ON YOUTUBE");
-				});
-			}
-			catch { }
-		});
-		thread.IsBackground = true;
-		thread.Start();
+		PlayMusicInApp(null);
 	}
 
 	private void RefreshMusicLibrary()
@@ -1267,10 +1252,10 @@ public class LauncherForm : Form
 		List<string> songs = new List<string>();
 		try
 		{
-			string musicDir = Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
-			if (Directory.Exists(musicDir))
+			foreach (string musicDir in new string[] { Path.Combine(DataDir, "Music"), Environment.GetFolderPath(Environment.SpecialFolder.MyMusic) })
 			{
-				foreach (string ext in new string[] { "*.mp3", "*.wav", "*.m4a", "*.flac", "*.ogg", "*.wma" })
+				if (!Directory.Exists(musicDir)) continue;
+				foreach (string ext in new string[] { "*.mp3", "*.wav", "*.m4a", "*.flac", "*.ogg", "*.wma", "*.opus", "*.webm" })
 				{
 					try { songs.AddRange(Directory.GetFiles(musicDir, ext, SearchOption.AllDirectories)); } catch { }
 				}
@@ -1281,7 +1266,7 @@ public class LauncherForm : Form
 		if (songs.Count == 0)
 		{
 			Label empty = new Label();
-			empty.Text = "No songs found in your Music folder yet. Put MP3 files there and hit Refresh — or just search YouTube above, it's free.";
+			empty.Text = "No saved songs yet. Search above and hit PLAY IN APP — the song saves here automatically. Create albums to organize them.";
 			empty.Font = Theme.Body(9f);
 			empty.ForeColor = Theme.Muted;
 			empty.Size = new Size(720, 44);
@@ -1528,6 +1513,7 @@ public class LauncherForm : Form
 				}
 			}
 			catch { }
+			try { int[] extra = ScanMoreGames(); found += extra[0]; added += extra[1]; } catch { }
 			DownloadCovers();
 			try
 			{
@@ -1769,16 +1755,7 @@ public class LauncherForm : Form
 
 	private void DownloadStoreGame(string appid, string name)
 	{
-		try
-		{
-			Process.Start(new ProcessStartInfo("steam://install/" + appid) { UseShellExecute = true });
-			ShowToast("DOWNLOADING " + name.ToUpperInvariant() + " WITH YOUR STEAM ACCOUNT");
-		}
-		catch
-		{
-			ShowToast("STEAM ISN'T INSTALLED — OPENING THE STORE PAGE");
-			OpenUrl("https://store.steampowered.com/app/" + appid + "/");
-		}
+		DownloadGameInApp(appid, name);
 	}
 
 	private void ShowStoreGame(string appid, string name, string price, string image)
@@ -1885,20 +1862,23 @@ public class LauncherForm : Form
 		if (navStore != null) navStore.Selected = view == "store";
 		if (navXbox != null) navXbox.Selected = view == "xbox";
 		if (navMusic != null) navMusic.Selected = view == "music";
+		if (navProfile != null) navProfile.Selected = view == "profile";
 		bool flag = view == "settings";
 		bool flag2 = false; if (view == "lowend") view = "library";
 		bool flag3 = view == "xbox";
 		bool flag4 = view == "music";
 		bool flag5 = view == "store";
-		searchHost.Visible = !flag && !flag2 && !flag3 && !flag4 && !flag5;
-		addButton.Visible = !flag && !flag2 && !flag3 && !flag4 && !flag5;
+		bool flag6 = view == "profile";
+		searchHost.Visible = !flag && !flag2 && !flag3 && !flag4 && !flag5 && !flag6;
+		addButton.Visible = !flag && !flag2 && !flag3 && !flag4 && !flag5 && !flag6;
 		if (scanButton != null) scanButton.Visible = addButton.Visible;
-		cardsPanel.Visible = !flag && !flag2 && !flag3 && !flag4 && !flag5;
+		cardsPanel.Visible = !flag && !flag2 && !flag3 && !flag4 && !flag5 && !flag6;
 		settingsPanel.Visible = flag;
 		lowEndPanel.Visible = flag2;
 		if (xboxPanel != null) xboxPanel.Visible = flag3;
 		if (musicPanel != null) musicPanel.Visible = flag4;
 		if (storePanel != null) storePanel.Visible = flag5;
+		if (profilePanel != null) profilePanel.Visible = flag6;
 		if (flag)
 		{
 			titleLabel.Text = "Settings";
@@ -1914,6 +1894,12 @@ public class LauncherForm : Form
 			{
 				lowEndPanel.AutoScrollPosition = Point.Empty;
 			}
+		}
+		else if (flag6)
+		{
+			titleLabel.Text = "Profile";
+			subtitleLabel.Text = "Your SOWA profile and linked accounts.";
+			RefreshProfile();
 		}
 		else if (flag5)
 		{

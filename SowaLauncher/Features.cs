@@ -1,0 +1,696 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.IO.Compression;
+using System.Net;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace SowaLauncher;
+
+public partial class LauncherForm
+{
+	private FlowLayoutPanel profilePanel;
+	private Label profileNameLabel;
+	private Label profileStatsLabel;
+	private TextBox profileNameBox;
+
+	private string ProfileName
+	{
+		get
+		{
+			try
+			{
+				string f = Path.Combine(DataDir, "profile.txt");
+				if (File.Exists(f))
+				{
+					string n = File.ReadAllText(f).Trim();
+					if (n.Length > 0) return n;
+				}
+			}
+			catch { }
+			return Environment.UserName;
+		}
+	}
+
+	private void BuildProfilePanel()
+	{
+		profilePanel = new FlowLayoutPanel();
+		profilePanel.Dock = DockStyle.Fill;
+		profilePanel.BackColor = Theme.Bg;
+		profilePanel.AutoScroll = true;
+		profilePanel.WrapContents = false;
+		profilePanel.FlowDirection = FlowDirection.TopDown;
+		profilePanel.Padding = new Padding(24, 10, 24, 0);
+		profilePanel.Visible = false;
+		Panel card = new Panel();
+		card.Size = new Size(760, 170);
+		card.BackColor = Theme.Card;
+		card.Margin = new Padding(0, 0, 0, 14);
+		Label avatar = new Label();
+		avatar.Text = ProfileName.Substring(0, 1).ToUpperInvariant();
+		avatar.Font = Theme.Display(34f);
+		avatar.ForeColor = Color.White;
+		avatar.BackColor = Theme.Pink;
+		avatar.TextAlign = ContentAlignment.MiddleCenter;
+		avatar.Size = new Size(84, 84);
+		avatar.Location = new Point(24, 24);
+		card.Controls.Add(avatar);
+		profileNameLabel = new Label();
+		profileNameLabel.Font = Theme.Display(20f);
+		profileNameLabel.ForeColor = Theme.Text;
+		profileNameLabel.Location = new Point(128, 28);
+		profileNameLabel.Size = new Size(500, 36);
+		card.Controls.Add(profileNameLabel);
+		profileStatsLabel = new Label();
+		profileStatsLabel.Font = Theme.Body(10f);
+		profileStatsLabel.ForeColor = Theme.Muted;
+		profileStatsLabel.Location = new Point(128, 68);
+		profileStatsLabel.Size = new Size(560, 24);
+		card.Controls.Add(profileStatsLabel);
+		profileNameBox = new TextBox();
+		profileNameBox.Location = new Point(128, 104);
+		profileNameBox.Size = new Size(240, 30);
+		profileNameBox.Font = Theme.Body(10f);
+		profileNameBox.BackColor = Theme.Panel;
+		profileNameBox.ForeColor = Theme.Text;
+		profileNameBox.BorderStyle = BorderStyle.FixedSingle;
+		card.Controls.Add(profileNameBox);
+		GlowButton saveBtn = new GlowButton();
+		saveBtn.Text = "SAVE NAME";
+		saveBtn.AccentColor = Theme.Pink;
+		saveBtn.Filled = true;
+		saveBtn.Size = new Size(120, 34);
+		saveBtn.Location = new Point(380, 102);
+		saveBtn.Click += delegate
+		{
+			try
+			{
+				Directory.CreateDirectory(DataDir);
+				File.WriteAllText(Path.Combine(DataDir, "profile.txt"), profileNameBox.Text.Trim());
+				RefreshProfile();
+				ShowToast("PROFILE SAVED");
+			}
+			catch { }
+		};
+		card.Controls.Add(saveBtn);
+		profilePanel.Controls.Add(card);
+		Panel accounts = new Panel();
+		accounts.Size = new Size(760, 210);
+		accounts.BackColor = Theme.Card;
+		accounts.Margin = new Padding(0, 0, 0, 14);
+		Label title = new Label();
+		title.Text = "Linked accounts";
+		title.Font = Theme.Display(13f);
+		title.ForeColor = Theme.Text;
+		title.Location = new Point(20, 16);
+		title.Size = new Size(400, 26);
+		accounts.Controls.Add(title);
+		string[][] links = new string[][]
+		{
+			new string[] { "Steam", "Link your Steam account for your library and downloads", "https://store.steampowered.com/login/" },
+			new string[] { "Epic Games", "Link your Epic account for your library and free games", "https://www.epicgames.com/id/login" },
+			new string[] { "Xbox", "Link your Xbox / Game Pass account", "https://www.xbox.com/en-US/auth/msa?action=logIn" }
+		};
+		for (int i = 0; i < links.Length; i++)
+		{
+			string url = links[i][2];
+			Label name = new Label();
+			name.Text = links[i][0];
+			name.Font = Theme.Body(11f, FontStyle.Bold);
+			name.ForeColor = Theme.Text;
+			name.Location = new Point(20, 56 + i * 50);
+			name.Size = new Size(140, 24);
+			accounts.Controls.Add(name);
+			Label desc = new Label();
+			desc.Text = links[i][1];
+			desc.Font = Theme.Body(9f);
+			desc.ForeColor = Theme.Muted;
+			desc.Location = new Point(164, 58 + i * 50);
+			desc.Size = new Size(420, 24);
+			accounts.Controls.Add(desc);
+			GlowButton linkBtn = new GlowButton();
+			linkBtn.Text = "LINK";
+			linkBtn.AccentColor = Theme.Pink;
+			linkBtn.Filled = true;
+			linkBtn.Size = new Size(100, 32);
+			linkBtn.Location = new Point(620, 50 + i * 50);
+			linkBtn.Click += delegate { OpenUrl(url); };
+			accounts.Controls.Add(linkBtn);
+		}
+		profilePanel.Controls.Add(accounts);
+		RefreshProfile();
+	}
+
+	private void RefreshProfile()
+	{
+		if (profileNameLabel == null) return;
+		profileNameLabel.Text = ProfileName;
+		if (profileNameBox != null && profileNameBox.Text.Length == 0) profileNameBox.Text = ProfileName;
+		int favorites = 0;
+		int plays = 0;
+		foreach (GameEntry g in games)
+		{
+			if (g.Favorite) favorites++;
+			plays += g.PlayCount;
+		}
+		profileStatsLabel.Text = games.Count + " games  ·  " + favorites + " favorites  ·  " + plays + " launches";
+	}
+
+	// ---------- Music in-app ----------
+	private string ToolsDir
+	{
+		get
+		{
+			string d = Path.Combine(DataDir, "tools");
+			Directory.CreateDirectory(d);
+			return d;
+		}
+	}
+
+	private string EnsureYtDlp()
+	{
+		string exe = Path.Combine(ToolsDir, "yt-dlp.exe");
+		if (File.Exists(exe) && new FileInfo(exe).Length > 1000000) return exe;
+		ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+		using (WebClient client = new WebClient())
+		{
+			client.Headers[HttpRequestHeader.UserAgent] = "SOWA-Launcher";
+			client.DownloadFile("https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe", exe);
+		}
+		return exe;
+	}
+
+	private void SearchMusicInApp()
+	{
+		string q = MusicQuery();
+		if (q.Length == 0) { ShowToast("TYPE A SONG FIRST"); return; }
+		ShowToast("SEARCHING…");
+		Thread thread = new Thread((ThreadStart)delegate
+		{
+			List<string[]> results = new List<string[]>();
+			try
+			{
+				ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+				string html;
+				using (WebClient client = new WebClient())
+				{
+					client.Headers[HttpRequestHeader.UserAgent] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)";
+					html = client.DownloadString("https://www.youtube.com/results?search_query=" + Uri.EscapeDataString(q + " official audio"));
+				}
+				foreach (Match m in Regex.Matches(html, "\"videoId\":\"([A-Za-z0-9_-]{11})\".*?\"title\":\\{\"runs\":\\[\\{\"text\":\"((?:[^\"\\\\]|\\\\.)*)\"", RegexOptions.Singleline))
+				{
+					string id = m.Groups[1].Value;
+					bool dupe = false;
+					foreach (string[] r in results) if (r[0] == id) dupe = true;
+					if (!dupe) results.Add(new string[] { id, m.Groups[2].Value.Replace("\\u0026", "&") });
+					if (results.Count >= 12) break;
+				}
+			}
+			catch { }
+			try
+			{
+				BeginInvoke((MethodInvoker)delegate { ShowMusicResults(results); });
+			}
+			catch { }
+		});
+		thread.IsBackground = true;
+		thread.Start();
+	}
+
+	private void ShowMusicResults(List<string[]> results)
+	{
+		if (musicListPanel == null) return;
+		musicListPanel.SuspendLayout();
+		Control[] old = new Control[musicListPanel.Controls.Count];
+		musicListPanel.Controls.CopyTo(old, 0);
+		musicListPanel.Controls.Clear();
+		foreach (Control c in old) c.Dispose();
+		if (results.Count == 0)
+		{
+			Label empty = new Label();
+			empty.Text = "No results. Try another search.";
+			empty.Font = Theme.Body(10f);
+			empty.ForeColor = Theme.Muted;
+			empty.Size = new Size(720, 30);
+			musicListPanel.Controls.Add(empty);
+		}
+		foreach (string[] result in results)
+		{
+			string id = result[0];
+			string title = result[1];
+			Panel row = new Panel();
+			row.Size = new Size(736, 42);
+			row.Margin = new Padding(0, 0, 0, 2);
+			row.BackColor = Theme.Card;
+			Label name = new Label();
+			name.Text = "♪  " + title;
+			name.Font = Theme.Body(9.5f);
+			name.ForeColor = Theme.Text;
+			name.AutoEllipsis = true;
+			name.UseMnemonic = false;
+			name.TextAlign = ContentAlignment.MiddleLeft;
+			name.Size = new Size(540, 42);
+			name.Location = new Point(12, 0);
+			row.Controls.Add(name);
+			GlowButton play = new GlowButton();
+			play.Text = "▶ PLAY & SAVE";
+			play.AccentColor = Theme.Green;
+			play.Filled = true;
+			play.Size = new Size(150, 32);
+			play.Location = new Point(566, 5);
+			play.Click += delegate { PlayMusicInApp(id); };
+			row.Controls.Add(play);
+			musicListPanel.Controls.Add(row);
+		}
+		musicListPanel.ResumeLayout();
+		ShowToast(results.Count + " RESULTS — PICK ONE");
+	}
+
+	private void PlayMusicInApp(string videoId)
+	{
+		string q = MusicQuery();
+		if (videoId == null && q.Length == 0) { ShowToast("TYPE A SONG FIRST"); return; }
+		ShowToast("GETTING SONG…");
+		if (nowPlayingLabel != null) nowPlayingLabel.Text = "Loading song inside SOWA…";
+		Thread thread = new Thread((ThreadStart)delegate
+		{
+			string saved = null;
+			string error = null;
+			try
+			{
+				string yt = EnsureYtDlp();
+				string musicDir = Path.Combine(DataDir, "Music");
+				Directory.CreateDirectory(musicDir);
+				string target = videoId != null ? ("https://www.youtube.com/watch?v=" + videoId) : ("ytsearch1:" + q + " official audio");
+				ProcessStartInfo psi = new ProcessStartInfo(yt,
+					"--no-playlist -f \"bestaudio[ext=m4a]/bestaudio\" -o \"" + Path.Combine(musicDir, "%(title)s.%(ext)s") + "\" --print after_move:filepath \"" + target + "\"");
+				psi.UseShellExecute = false;
+				psi.CreateNoWindow = true;
+				psi.RedirectStandardOutput = true;
+				psi.RedirectStandardError = true;
+				using (Process proc = Process.Start(psi))
+				{
+					string output = proc.StandardOutput.ReadToEnd();
+					proc.WaitForExit();
+					foreach (string line in output.Split('\n'))
+					{
+						string t = line.Trim();
+						if (t.Length > 3 && File.Exists(t)) saved = t;
+					}
+					if (saved == null)
+					{
+						string[] files = Directory.GetFiles(musicDir);
+						Array.Sort(files, delegate(string a, string b) { return File.GetLastWriteTime(b).CompareTo(File.GetLastWriteTime(a)); });
+						if (files.Length > 0 && (DateTime.Now - File.GetLastWriteTime(files[0])).TotalMinutes < 5) saved = files[0];
+					}
+				}
+			}
+			catch (Exception ex) { error = ex.Message; }
+			try
+			{
+				BeginInvoke((MethodInvoker)delegate
+				{
+					if (saved != null)
+					{
+						PlayLocalSong(saved);
+						RefreshMusicLibrary();
+						ShowToast("SAVED TO YOUR MUSIC");
+					}
+					else
+					{
+						if (nowPlayingLabel != null) nowPlayingLabel.Text = "Couldn't get that song. Try another result.";
+						ShowToast("SONG FAILED — TRY ANOTHER");
+						if (error != null) System.Diagnostics.Debug.WriteLine(error);
+					}
+				});
+			}
+			catch { }
+		});
+		thread.IsBackground = true;
+		thread.Start();
+	}
+
+	private void CreateAlbum()
+	{
+		Form dialog = new Form();
+		dialog.Text = "Create album";
+		dialog.Size = new Size(380, 180);
+		dialog.StartPosition = FormStartPosition.CenterParent;
+		dialog.BackColor = Theme.Bg;
+		dialog.FormBorderStyle = FormBorderStyle.FixedDialog;
+		dialog.MaximizeBox = false;
+		dialog.MinimizeBox = false;
+		Label label = new Label();
+		label.Text = "Album name";
+		label.Font = Theme.Body(10f, FontStyle.Bold);
+		label.ForeColor = Theme.Text;
+		label.Location = new Point(20, 18);
+		label.Size = new Size(300, 24);
+		dialog.Controls.Add(label);
+		TextBox box = new TextBox();
+		box.Location = new Point(20, 48);
+		box.Size = new Size(320, 30);
+		box.Font = Theme.Body(11f);
+		box.BackColor = Theme.Panel;
+		box.ForeColor = Theme.Text;
+		box.BorderStyle = BorderStyle.FixedSingle;
+		dialog.Controls.Add(box);
+		GlowButton create = new GlowButton();
+		create.Text = "CREATE ALBUM";
+		create.AccentColor = Theme.Pink;
+		create.Filled = true;
+		create.Size = new Size(150, 36);
+		create.Location = new Point(190, 96);
+		create.Click += delegate
+		{
+			string name = box.Text.Trim();
+			foreach (char c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '-');
+			if (name.Length == 0) return;
+			Directory.CreateDirectory(Path.Combine(DataDir, "Music", name));
+			dialog.Close();
+			ShowToast("ALBUM CREATED: " + name.ToUpperInvariant());
+			MessageBox.Show(this, "Album \"" + name + "\" created.\n\nSongs you save go to your Music library — drag song files into the album folder to organize them:\n" + Path.Combine(DataDir, "Music", name), "SOWA Music", MessageBoxButtons.OK, MessageBoxIcon.Information);
+		};
+		dialog.Controls.Add(create);
+		dialog.ShowDialog(this);
+	}
+
+	// ---------- In-app game downloads with progress ----------
+	private void DownloadGameInApp(string appid, string name)
+	{
+		Form dialog = new Form();
+		dialog.Text = "Download — " + name;
+		dialog.Size = new Size(560, 340);
+		dialog.StartPosition = FormStartPosition.CenterParent;
+		dialog.BackColor = Theme.Bg;
+		dialog.FormBorderStyle = FormBorderStyle.FixedDialog;
+		dialog.MaximizeBox = false;
+		dialog.MinimizeBox = false;
+		Label title = new Label();
+		title.Text = "Downloading inside SOWA";
+		title.Font = Theme.Display(15f);
+		title.ForeColor = Theme.Text;
+		title.Location = new Point(24, 20);
+		title.Size = new Size(500, 32);
+		dialog.Controls.Add(title);
+		Label status = new Label();
+		status.Text = "Preparing download…";
+		status.Font = Theme.Body(10f);
+		status.ForeColor = Theme.Muted;
+		status.Location = new Point(24, 58);
+		status.Size = new Size(500, 48);
+		dialog.Controls.Add(status);
+		ProgressBar bar = new ProgressBar();
+		bar.Location = new Point(24, 116);
+		bar.Size = new Size(500, 22);
+		bar.Minimum = 0;
+		bar.Maximum = 100;
+		dialog.Controls.Add(bar);
+		Label speed = new Label();
+		speed.Text = "";
+		speed.Font = Theme.Body(10f, FontStyle.Bold);
+		speed.ForeColor = Theme.Green;
+		speed.Location = new Point(24, 146);
+		speed.Size = new Size(500, 24);
+		dialog.Controls.Add(speed);
+		Label userLabel = new Label();
+		userLabel.Text = "Steam username (leave blank for free games)";
+		userLabel.Font = Theme.Body(9f);
+		userLabel.ForeColor = Theme.Muted;
+		userLabel.Location = new Point(24, 184);
+		userLabel.Size = new Size(400, 20);
+		dialog.Controls.Add(userLabel);
+		TextBox userBox = new TextBox();
+		userBox.Location = new Point(24, 206);
+		userBox.Size = new Size(240, 30);
+		userBox.Font = Theme.Body(10f);
+		userBox.BackColor = Theme.Panel;
+		userBox.ForeColor = Theme.Text;
+		userBox.BorderStyle = BorderStyle.FixedSingle;
+		dialog.Controls.Add(userBox);
+		GlowButton startBtn = new GlowButton();
+		startBtn.Text = "⬇ START DOWNLOAD";
+		startBtn.AccentColor = Theme.Green;
+		startBtn.Filled = true;
+		startBtn.Size = new Size(200, 38);
+		startBtn.Location = new Point(324, 252);
+		dialog.Controls.Add(startBtn);
+		GlowButton closeBtn = new GlowButton();
+		closeBtn.Text = "CLOSE";
+		closeBtn.AccentColor = Theme.Cyan;
+		closeBtn.Filled = false;
+		closeBtn.Size = new Size(110, 38);
+		closeBtn.Location = new Point(24, 252);
+		closeBtn.Click += delegate { dialog.Close(); };
+		dialog.Controls.Add(closeBtn);
+		startBtn.Click += delegate
+		{
+			startBtn.Enabled = false;
+			string username = userBox.Text.Trim();
+			Thread thread = new Thread((ThreadStart)delegate
+			{
+				RunSteamCmdDownload(appid, name, username, dialog, status, bar, speed);
+			});
+			thread.IsBackground = true;
+			thread.Start();
+		};
+		dialog.ShowDialog(this);
+	}
+
+	private void SetDownloadUi(Form dialog, Label status, ProgressBar bar, Label speed, string text, int percent, string speedText)
+	{
+		try
+		{
+			dialog.BeginInvoke((MethodInvoker)delegate
+			{
+				status.Text = text;
+				if (percent >= 0) bar.Value = Math.Max(0, Math.Min(100, percent));
+				if (speedText != null) speed.Text = speedText;
+			});
+		}
+		catch { }
+	}
+
+	private string EnsureSteamCmd(Form dialog, Label status, ProgressBar bar, Label speed)
+	{
+		string dir = Path.Combine(ToolsDir, "steamcmd");
+		string exe = Path.Combine(dir, "steamcmd.exe");
+		if (File.Exists(exe)) return exe;
+		Directory.CreateDirectory(dir);
+		SetDownloadUi(dialog, status, bar, speed, "Downloading the Steam download engine (one time)…", 2, "");
+		string zip = Path.Combine(ToolsDir, "steamcmd.zip");
+		ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+		using (WebClient client = new WebClient())
+		{
+			client.Headers[HttpRequestHeader.UserAgent] = "SOWA-Launcher";
+			client.DownloadFile("https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip", zip);
+		}
+		ZipFile.ExtractToDirectory(zip, dir);
+		return exe;
+	}
+
+	private static long FolderSize(string dir)
+	{
+		long total = 0;
+		try
+		{
+			foreach (string f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
+			{
+				try { total += new FileInfo(f).Length; } catch { }
+			}
+		}
+		catch { }
+		return total;
+	}
+
+	private void RunSteamCmdDownload(string appid, string name, string username, Form dialog, Label status, ProgressBar bar, Label speed)
+	{
+		try
+		{
+			string steamcmd = EnsureSteamCmd(dialog, status, bar, speed);
+			string installDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "SOWA Games", name);
+			Directory.CreateDirectory(installDir);
+			string login = username.Length > 0 ? ("+login " + username) : "+login anonymous";
+			SetDownloadUi(dialog, status, bar, speed, username.Length > 0
+				? "Signing in as " + username + " — Steam may ask for your password / Guard code in a console window."
+				: "Downloading " + name + "…", 5, "");
+			ProcessStartInfo psi = new ProcessStartInfo(steamcmd,
+				"+force_install_dir \"" + installDir + "\" " + login + " +app_update " + appid + " validate +quit");
+			psi.UseShellExecute = false;
+			psi.CreateNoWindow = username.Length == 0;
+			psi.RedirectStandardOutput = username.Length == 0;
+			psi.RedirectStandardError = username.Length == 0;
+			long lastSize = 0;
+			DateTime lastTime = DateTime.Now;
+			using (Process proc = Process.Start(psi))
+			{
+				if (username.Length == 0)
+				{
+					string line;
+					while ((line = proc.StandardOutput.ReadLine()) != null)
+					{
+						Match m = Regex.Match(line, @"progress:\s*([0-9.]+)");
+						int percent = -1;
+						if (m.Success)
+						{
+							double p;
+							if (double.TryParse(m.Groups[1].Value, out p)) percent = (int)p;
+						}
+						long size = FolderSize(installDir);
+						double seconds = Math.Max(0.5, (DateTime.Now - lastTime).TotalSeconds);
+						double mbps = Math.Max(0, (size - lastSize) / 1048576.0 / seconds);
+						lastSize = size;
+						lastTime = DateTime.Now;
+						SetDownloadUi(dialog, status, bar, speed,
+							"Downloading " + name + " — " + (percent >= 0 ? percent + "%" : "working…") + "  ·  " + (size / 1048576.0).ToString("0") + " MB downloaded",
+							percent, mbps > 0.1 ? mbps.ToString("0.0") + " MB/s" : "");
+					}
+				}
+				proc.WaitForExit();
+			}
+			string exe = FindMainExe(installDir);
+			if (exe != null)
+			{
+				SetDownloadUi(dialog, status, bar, speed, "Done! " + name + " is installed and added to your library.", 100, "");
+				BeginInvoke((MethodInvoker)delegate
+				{
+					AddDetectedGame(name, exe, "Steam", "steam:" + appid);
+					SaveLibrary();
+					RebuildLibrary();
+					UpdateCount();
+					ShowToast(name.ToUpperInvariant() + " INSTALLED");
+				});
+			}
+			else
+			{
+				SetDownloadUi(dialog, status, bar, speed,
+					"Download didn't finish. This game may need your Steam account — enter your username above and try again, or it may not be owned/free on that account.", -1, "");
+			}
+		}
+		catch (Exception ex)
+		{
+			SetDownloadUi(dialog, status, bar, speed, "Download failed: " + ex.Message, -1, "");
+		}
+	}
+
+	// ---------- Better game scanning ----------
+	private int[] ScanMoreGames()
+	{
+		int found = 0;
+		int added = 0;
+		// Installed programs from the Windows uninstall registry
+		string[] roots = new string[]
+		{
+			@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+			@"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"
+		};
+		foreach (string root in roots)
+		{
+			try
+			{
+				using (Microsoft.Win32.RegistryKey key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(root))
+				{
+					if (key == null) continue;
+					foreach (string subName in key.GetSubKeyNames())
+					{
+						try
+						{
+							using (Microsoft.Win32.RegistryKey sub = key.OpenSubKey(subName))
+							{
+								if (sub == null) continue;
+								string display = sub.GetValue("DisplayName") as string;
+								string install = sub.GetValue("InstallLocation") as string;
+								if (string.IsNullOrEmpty(display) || string.IsNullOrEmpty(install) || !Directory.Exists(install)) continue;
+								string lower = (display + " " + install).ToLowerInvariant();
+								bool looksGame = lower.Contains("game") || lower.Contains("steam") || lower.Contains("epic") ||
+									lower.Contains("gog") || lower.Contains("riot") || lower.Contains("battle.net") ||
+									lower.Contains("ubisoft") || lower.Contains("ea games") || lower.Contains("origin") ||
+									lower.Contains("roblox") || lower.Contains("minecraft") || lower.Contains("fortnite");
+								if (!looksGame) continue;
+								string exe = FindMainExe(install);
+								if (exe == null) continue;
+								found++;
+								added += AddDetectedGame(display, exe, "PC", "");
+							}
+						}
+						catch { }
+					}
+				}
+			}
+			catch { }
+		}
+		// Common launcher / game folders on every drive
+		string[] folderNames = new string[]
+		{
+			"Games", "Riot Games", "GOG Games", "EA Games", "Ubisoft Game Launcher\\games",
+			"Battle.net", "Program Files\\EA Games", "Program Files (x86)\\Ubisoft\\Ubisoft Game Launcher\\games",
+			"Program Files\\GOG Galaxy\\Games", "Program Files (x86)\\GOG Galaxy\\Games"
+		};
+		foreach (DriveInfo drive in DriveInfo.GetDrives())
+		{
+			try
+			{
+				if (!drive.IsReady) continue;
+				foreach (string folder in folderNames)
+				{
+					string root = Path.Combine(drive.RootDirectory.FullName, folder);
+					if (!Directory.Exists(root)) continue;
+					foreach (string gameDir in Directory.GetDirectories(root))
+					{
+						string exe = FindMainExe(gameDir);
+						if (exe == null) continue;
+						found++;
+						added += AddDetectedGame(Path.GetFileName(gameDir), exe, "PC", "");
+					}
+				}
+			}
+			catch { }
+		}
+		// Desktop and Start Menu shortcuts
+		try
+		{
+			Type shellType = Type.GetTypeFromProgID("WScript.Shell");
+			if (shellType != null)
+			{
+				object shell = Activator.CreateInstance(shellType);
+				string[] shortcutDirs = new string[]
+				{
+					Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+					Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory),
+					Environment.GetFolderPath(Environment.SpecialFolder.StartMenu),
+					Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu)
+				};
+				foreach (string dir in shortcutDirs)
+				{
+					if (!Directory.Exists(dir)) continue;
+					foreach (string lnk in Directory.GetFiles(dir, "*.lnk", SearchOption.AllDirectories))
+					{
+						try
+						{
+							object shortcut = shellType.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod, null, shell, new object[] { lnk });
+							string target = shortcut.GetType().InvokeMember("TargetPath", System.Reflection.BindingFlags.GetProperty, null, shortcut, null) as string;
+							if (string.IsNullOrEmpty(target) || !target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(target)) continue;
+							string lower = target.ToLowerInvariant();
+							if (lower.Contains("\\windows\\") || lower.Contains("uninstall") || lower.Contains("setup") ||
+								lower.Contains("chrome") || lower.Contains("edge") || lower.Contains("discord") ||
+								lower.Contains("spotify") || lower.Contains("steam.exe") || lower.Contains("epicgameslauncher")) continue;
+							bool looksGame = lower.Contains("game") || lower.Contains("steamapps") || lower.Contains("epic") ||
+								lower.Contains("riot") || lower.Contains("roblox") || lower.Contains("minecraft") ||
+								lower.Contains("xboxgames") || lower.Contains("gog") || lower.Contains("battle.net");
+							if (!looksGame) continue;
+							found++;
+							added += AddDetectedGame(Path.GetFileNameWithoutExtension(lnk), target, "PC", "");
+						}
+						catch { }
+					}
+				}
+			}
+		}
+		catch { }
+		return new int[] { found, added };
+	}
+}
