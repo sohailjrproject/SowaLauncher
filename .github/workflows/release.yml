@@ -1,4 +1,4 @@
-name: Build and release PULSE
+name: Build and release SOWA
 on:
   push:
     branches: [main]
@@ -13,7 +13,7 @@ jobs:
         id: ver
         shell: pwsh
         run: |
-          $xml = [xml](Get-Content PulseLauncher.csproj)
+          $xml = [xml](Get-Content SowaLauncher.csproj)
           $v = $xml.Project.PropertyGroup.Version | Select-Object -First 1
           "version=$v" >> $env:GITHUB_OUTPUT
       - name: Build
@@ -25,5 +25,5 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.ver.outputs.version }}
-          name: PULSE ${{ steps.ver.outputs.version }}
-          files: bin/Release/net48/PulseLauncher.exe
+          name: SOWA ${{ steps.ver.outputs.version }}
+          files: bin/Release/net48/SowaLauncher.exe
