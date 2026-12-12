@@ -319,7 +319,13 @@ public class GameCard : Panel
 	private void ApplyState()
 	{
 		bool special = game.FilePath != null && (game.FilePath.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || game.FilePath.StartsWith("shell:", StringComparison.OrdinalIgnoreCase));
-		if (!special && !File.Exists(game.FilePath))
+		if (owner.IsGameRunning(game))
+		{
+			playButton.Text = "■  STOP";
+			playButton.AccessibleName = "Stop " + game.Name;
+			metaLabel.Text = "Running now — click STOP to close";
+		}
+		else if (!special && !File.Exists(game.FilePath))
 		{
 			playButton.Text = "MISSING";
 			playButton.AccentColor = Theme.Red;

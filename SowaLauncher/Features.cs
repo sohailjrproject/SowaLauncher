@@ -14,6 +14,57 @@ namespace SowaLauncher;
 public partial class LauncherForm
 {
 	private FlowLayoutPanel profilePanel;
+	private readonly Dictionary<string, Process> runningGames = new Dictionary<string, Process>();
+
+	public bool IsGameRunning(GameEntry game)
+	{
+		try
+		{
+			Process proc;
+			if (runningGames.TryGetValue(game.Name, out proc) && proc != null && !proc.HasExited) return true;
+		}
+		catch { }
+		try
+		{
+			if (!string.IsNullOrEmpty(game.FilePath) && game.FilePath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+			{
+				string procName = Path.GetFileNameWithoutExtension(game.FilePath);
+				if (Process.GetProcessesByName(procName).Length > 0) return true;
+			}
+		}
+		catch { }
+		return false;
+	}
+
+	public void StopGame(GameEntry game)
+	{
+		bool stopped = false;
+		try
+		{
+			Process proc;
+			if (runningGames.TryGetValue(game.Name, out proc) && proc != null && !proc.HasExited)
+			{
+				proc.Kill();
+				stopped = true;
+			}
+			runningGames.Remove(game.Name);
+		}
+		catch { }
+		try
+		{
+			if (!string.IsNullOrEmpty(game.FilePath) && game.FilePath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+			{
+				string procName = Path.GetFileNameWithoutExtension(game.FilePath);
+				foreach (Process proc in Process.GetProcessesByName(procName))
+				{
+					try { proc.Kill(); stopped = true; } catch { }
+				}
+			}
+		}
+		catch { }
+		ShowToast(stopped ? ("STOPPED " + game.Name.ToUpperInvariant()) : (game.Name.ToUpperInvariant() + " IS NOT RUNNING"));
+		RebuildLater();
+	}
 	private Label profileNameLabel;
 	private Label profileStatsLabel;
 	private TextBox profileNameBox;

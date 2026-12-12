@@ -908,7 +908,7 @@ public partial class LauncherForm : Form
 		Panel panel3 = CreateSettingsCard("SHORTCUTS", "Ctrl+N  add game     Ctrl+F  search     F5  refresh     Esc  clear search", 96);
 		panel3.Controls[1].Font = Theme.Body(9f);
 		settingsPanel.Controls.Add(panel3);
-		Panel value = CreateSettingsCard("ABOUT", "SOWA 9.0 - your PC launcher for games, Xbox and music.\nDrag games in to add them. No accounts, no telemetry.", 128);
+		Panel value = CreateSettingsCard("ABOUT", "SOWA 10.0 - your PC launcher for games, Xbox and music.\nDrag games in to add them. No accounts, no telemetry.", 128);
 		settingsPanel.Controls.Add(value);
 		Panel updateCard = CreateSettingsCard("UPDATES", "SOWA checks GitHub for new versions when it opens and asks before updating.", 128);
 		GlowButton updateButton = new GlowButton();
@@ -2210,6 +2210,11 @@ public partial class LauncherForm : Form
 
 	public void LaunchGame(GameEntry game)
 	{
+		if (IsGameRunning(game))
+		{
+			StopGame(game);
+			return;
+		}
 		if ((DateTime.Now - lastGameLaunch).TotalMilliseconds < 1200)
 		{
 			return;
@@ -2239,7 +2244,17 @@ public partial class LauncherForm : Form
 			{
 				processStartInfo.WorkingDirectory = directoryName;
 			}
-			using (Process process = Process.Start(processStartInfo)) { }
+			Process process = Process.Start(processStartInfo);
+			if (process != null)
+			{
+				runningGames[game.Name] = process;
+				process.EnableRaisingEvents = true;
+				process.Exited += delegate
+				{
+					runningGames.Remove(game.Name);
+					try { BeginInvoke((MethodInvoker)delegate { RebuildLater(); }); } catch { }
+				};
+			}
 			lastGameLaunch = DateTime.Now;
 			game.PlayCount++;
 			game.LastPlayedTicks = DateTime.Now.Ticks;
@@ -3376,7 +3391,17 @@ public partial class LauncherForm : Form
 				processStartInfo.CreateNoWindow = false;
 				lowEndLaunching = true;
 				if (leLaunchButton != null) leLaunchButton.Enabled = false;
-				using (Process process = Process.Start(processStartInfo)) { }
+				Process process = Process.Start(processStartInfo);
+			if (process != null)
+			{
+				runningGames[game.Name] = process;
+				process.EnableRaisingEvents = true;
+				process.Exited += delegate
+				{
+					runningGames.Remove(game.Name);
+					try { BeginInvoke((MethodInvoker)delegate { RebuildLater(); }); } catch { }
+				};
+			}
 				ShowToast("LAUNCHING WITH " + TierName(tier) + " PROFILE");
 				leLaunchTime = DateTime.Now;
 				leBoostTicks = 0;
