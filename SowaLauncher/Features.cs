@@ -184,6 +184,30 @@ public partial class LauncherForm
 		return exe;
 	}
 
+	private string EnsureFfmpeg()
+	{
+		string dir = Path.Combine(ToolsDir, "ffmpeg");
+		string exe = Path.Combine(dir, "ffmpeg.exe");
+		if (File.Exists(exe)) return exe;
+		Directory.CreateDirectory(dir);
+		string zip = Path.Combine(ToolsDir, "ffmpeg.zip");
+		ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+		using (WebClient client = new WebClient())
+		{
+			client.Headers[HttpRequestHeader.UserAgent] = "SOWA-Launcher";
+			client.DownloadFile("https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip", zip);
+		}
+		string extract = Path.Combine(ToolsDir, "ffmpeg-extract");
+		if (Directory.Exists(extract)) Directory.Delete(extract, true);
+		ZipFile.ExtractToDirectory(zip, extract);
+		foreach (string found in Directory.GetFiles(extract, "ffmpeg.exe", SearchOption.AllDirectories))
+		{
+			File.Copy(found, exe, true);
+			break;
+		}
+		return exe;
+	}
+
 	private void SearchMusicInApp()
 	{
 		string q = MusicQuery();
@@ -283,11 +307,12 @@ public partial class LauncherForm
 			try
 			{
 				string yt = EnsureYtDlp();
+				string ffmpeg = EnsureFfmpeg();
 				string musicDir = Path.Combine(DataDir, "Music");
 				Directory.CreateDirectory(musicDir);
 				string target = videoId != null ? ("https://www.youtube.com/watch?v=" + videoId) : ("ytsearch1:" + q + " official audio");
 				ProcessStartInfo psi = new ProcessStartInfo(yt,
-					"--no-playlist -f \"bestaudio[ext=m4a]/bestaudio\" -o \"" + Path.Combine(musicDir, "%(title)s.%(ext)s") + "\" --print after_move:filepath \"" + target + "\"");
+					"--no-playlist -x --audio-format mp3 --audio-quality 0 --ffmpeg-location \"" + ffmpeg + "\" -o \"" + Path.Combine(musicDir, "%(title)s.%(ext)s") + "\" --print after_move:filepath \"" + target + "\"");
 				psi.UseShellExecute = false;
 				psi.CreateNoWindow = true;
 				psi.RedirectStandardOutput = true;
