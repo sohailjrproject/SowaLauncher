@@ -16,14 +16,22 @@ jobs:
           $xml = [xml](Get-Content SowaLauncher.csproj)
           $v = $xml.Project.PropertyGroup.Version | Select-Object -First 1
           "version=$v" >> $env:GITHUB_OUTPUT
-      - name: Build
+      - name: Build app
         shell: pwsh
         run: |
           if (Test-Path app.ico.b64) { [IO.File]::WriteAllBytes("app.ico", [Convert]::FromBase64String((Get-Content app.ico.b64 -Raw))) }
           dotnet build -c Release
+      - name: Build installer
+        shell: pwsh
+        run: |
+          Copy-Item bin/Release/net48/SowaLauncher.exe installer/app.bin
+          Copy-Item app.ico installer/app.ico
+          dotnet build installer/Installer.csproj -c Release
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.ver.outputs.version }}
           name: SOWA ${{ steps.ver.outputs.version }}
-          files: bin/Release/net48/SowaLauncher.exe
+          files: |
+            bin/Release/net48/SowaLauncher.exe
+            installer/bin/Release/net48/SOWA-Setup.exe
