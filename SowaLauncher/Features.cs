@@ -5,6 +5,7 @@ using System.Drawing;
 using System.IO;
 using System.IO.Compression;
 using System.Net;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
@@ -768,5 +769,138 @@ public partial class LauncherForm
 		}
 		catch { }
 		return new int[] { found, added };
+	}
+
+	private Panel musicProgressTrack;
+	private Panel musicProgressFill;
+	private Label musicTimeLabel;
+	private System.Windows.Forms.Timer musicTimer;
+	private bool musicRepeat;
+
+	private void BuildMusicPlayerBar(Panel playerCard)
+	{
+		musicProgressTrack = new Panel();
+		musicProgressTrack.Location = new Point(18, 84);
+		musicProgressTrack.Size = new Size(560, 6);
+		musicProgressTrack.BackColor = Theme.Panel2;
+		musicProgressTrack.Cursor = Cursors.Hand;
+		musicProgressFill = new Panel();
+		musicProgressFill.Location = new Point(0, 0);
+		musicProgressFill.Size = new Size(0, 6);
+		musicProgressFill.BackColor = Theme.Text;
+		musicProgressTrack.Controls.Add(musicProgressFill);
+		EventHandler seek = delegate(object sender, EventArgs e)
+		{
+			MouseEventArgs me = e as MouseEventArgs;
+			if (me == null || currentSongPath == null) return;
+			long length = MusicLengthMs();
+			if (length <= 0) return;
+			int x = me.X;
+			if (sender == musicProgressFill) x += musicProgressFill.Left;
+			long pos = length * Math.Max(0, Math.Min(musicProgressTrack.Width, x)) / musicProgressTrack.Width;
+			mciSendString("seek sowaSong to " + pos, null, 0, IntPtr.Zero);
+			mciSendString("play sowaSong", null, 0, IntPtr.Zero);
+		};
+		musicProgressTrack.Click += seek;
+		musicProgressFill.Click += seek;
+		playerCard.Controls.Add(musicProgressTrack);
+		musicTimeLabel = new Label();
+		musicTimeLabel.Text = "0:00 / 0:00";
+		musicTimeLabel.Font = Theme.Body(8.5f);
+		musicTimeLabel.ForeColor = Theme.Muted;
+		musicTimeLabel.Location = new Point(590, 78);
+		musicTimeLabel.Size = new Size(110, 20);
+		playerCard.Controls.Add(musicTimeLabel);
+		string[] labels = new string[] { "⏮ Prev", "⏭ Next", "🔁 Repeat" };
+		for (int i = 0; i < labels.Length; i++)
+		{
+			int index = i;
+			GlowButton btn = new GlowButton();
+			btn.Text = labels[i];
+			btn.AccentColor = Theme.Pink;
+			btn.Filled = false;
+			btn.Size = new Size(104, 30);
+			btn.Location = new Point(18 + i * 116, 98);
+			btn.Click += delegate
+			{
+				if (index == 0) PlayAdjacentSong(-1);
+				else if (index == 1) PlayAdjacentSong(1);
+				else
+				{
+					musicRepeat = !musicRepeat;
+					btn.Filled = musicRepeat;
+					ShowToast(musicRepeat ? "REPEAT ON — PLAYS FOREVER" : "REPEAT OFF");
+				}
+			};
+			playerCard.Controls.Add(btn);
+		}
+		musicTimer = new System.Windows.Forms.Timer();
+		musicTimer.Interval = 500;
+		musicTimer.Tick += delegate { UpdateMusicProgress(); };
+		musicTimer.Start();
+	}
+
+	private long MusicStatusMs(string what)
+	{
+		try
+		{
+			StringBuilder sb = new StringBuilder(64);
+			mciSendString("status sowaSong " + what, sb, sb.Capacity, IntPtr.Zero);
+			long value;
+			if (long.TryParse(sb.ToString().Trim(), out value)) return value;
+		}
+		catch { }
+		return 0;
+	}
+
+	private long MusicLengthMs() { return MusicStatusMs("length"); }
+
+	private static string FormatMs(long ms)
+	{
+		long total = ms / 1000;
+		return (total / 60) + ":" + (total % 60).ToString("00");
+	}
+
+	private void UpdateMusicProgress()
+	{
+		if (musicProgressFill == null || musicTimeLabel == null) return;
+		if (currentSongPath == null)
+		{
+			musicProgressFill.Width = 0;
+			musicTimeLabel.Text = "0:00 / 0:00";
+			return;
+		}
+		long pos = MusicStatusMs("position");
+		long length = MusicLengthMs();
+		if (length > 0)
+		{
+			musicProgressFill.Width = (int)(musicProgressTrack.Width * Math.Min(1.0, (double)pos / length));
+			musicTimeLabel.Text = FormatMs(pos) + " / " + FormatMs(length);
+			if (pos >= length - 600)
+			{
+				if (musicRepeat)
+				{
+					mciSendString("seek sowaSong to 0", null, 0, IntPtr.Zero);
+					mciSendString("play sowaSong", null, 0, IntPtr.Zero);
+				}
+				else PlayAdjacentSong(1);
+			}
+		}
+	}
+
+	private void PlayAdjacentSong(int direction)
+	{
+		try
+		{
+			string musicDir = Path.Combine(DataDir, "Music");
+			List<string> songs = new List<string>();
+			if (Directory.Exists(musicDir)) songs.AddRange(Directory.GetFiles(musicDir, "*.mp3", SearchOption.AllDirectories));
+			songs.Sort(StringComparer.OrdinalIgnoreCase);
+			if (songs.Count == 0) { ShowToast("NO SAVED SONGS YET"); return; }
+			int index = currentSongPath == null ? -1 : songs.IndexOf(currentSongPath);
+			index = (index + direction + songs.Count) % songs.Count;
+			PlayLocalSong(songs[index]);
+		}
+		catch { }
 	}
 }

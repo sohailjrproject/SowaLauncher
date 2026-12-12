@@ -420,13 +420,6 @@ public partial class LauncherForm : Form
 			using Pen pen2 = new Pen(Theme.Alpha(Color.White, 20), 1f);
 			e.Graphics.DrawLine(pen2, sidebar.Width - 1, 0, sidebar.Width - 1, sidebar.Height);
 		};
-		Label label = new Label();
-		label.Text = "MENU";
-		label.Font = Theme.Body(7.5f, FontStyle.Bold);
-		label.ForeColor = Theme.Muted;
-		label.AutoSize = true;
-		label.Location = new Point(16, 20);
-		sidebar.Controls.Add(label);
 		Label menuLabel = new Label();
 		menuLabel.Text = "MENU";
 		menuLabel.Font = Theme.Body(7.5f, FontStyle.Bold);
@@ -821,7 +814,7 @@ public partial class LauncherForm : Form
 			emptyState.Width = Math.Max(320, available - 8);
 		}
 		int columns = Math.Max(1, (available + 12) / 196);
-		int cardWidth = Math.Max(164, Math.Min(204, (available - (columns - 1) * 12) / columns));
+		int cardWidth = Math.Max(164, (available - (columns - 1) * 12) / columns);
 		foreach (Control control in cardsPanel.Controls)
 		{
 			if (control is GameCard)
@@ -908,7 +901,7 @@ public partial class LauncherForm : Form
 		Panel panel3 = CreateSettingsCard("SHORTCUTS", "Ctrl+N  add game     Ctrl+F  search     F5  refresh     Esc  clear search", 96);
 		panel3.Controls[1].Font = Theme.Body(9f);
 		settingsPanel.Controls.Add(panel3);
-		Panel value = CreateSettingsCard("ABOUT", "SOWA 10.0 - your PC launcher for games, Xbox and music.\nDrag games in to add them. No accounts, no telemetry.", 128);
+		Panel value = CreateSettingsCard("ABOUT", "SOWA 11.0 - your PC launcher for games, Xbox and music.\nDrag games in to add them. No accounts, no telemetry.", 128);
 		settingsPanel.Controls.Add(value);
 		Panel updateCard = CreateSettingsCard("UPDATES", "SOWA checks GitHub for new versions when it opens and asks before updating.", 128);
 		GlowButton updateButton = new GlowButton();
@@ -1174,7 +1167,7 @@ public partial class LauncherForm : Form
 		musicPanel.Controls.Add(searchCard);
 		Panel playerCard = new Panel();
 		playerCard.Width = 760;
-		playerCard.Height = 76;
+		playerCard.Height = 132;
 		playerCard.BackColor = Theme.Card;
 		playerCard.Margin = new Padding(0, 0, 0, 14);
 		nowPlayingLabel = new Label();
@@ -1216,6 +1209,7 @@ public partial class LauncherForm : Form
 		albumBtn.Location = new Point(248, 38);
 		albumBtn.Click += delegate { CreateAlbum(); };
 		playerCard.Controls.Add(albumBtn);
+		BuildMusicPlayerBar(playerCard);
 		musicPanel.Controls.Add(playerCard);
 		Label libLabel = new Label();
 		libLabel.Text = "Listen again";
@@ -1551,8 +1545,23 @@ public partial class LauncherForm : Form
 			{
 				try
 				{
-					if (game.SourceId == null || !game.SourceId.StartsWith("steam:")) continue;
-					string appid = game.SourceId.Substring(6);
+					string appid = null;
+					if (game.SourceId != null && game.SourceId.StartsWith("steam:")) appid = game.SourceId.Substring(6);
+					else
+					{
+						try
+						{
+							using (WebClient search = new WebClient())
+							{
+								search.Headers[HttpRequestHeader.UserAgent] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)";
+								string json = search.DownloadString("https://store.steampowered.com/api/storesearch/?term=" + Uri.EscapeDataString(game.Name) + "&l=english&cc=US");
+								Match m = Regex.Match(json, "\"id\":(\\d+)");
+								if (m.Success) appid = m.Groups[1].Value;
+							}
+						}
+						catch { }
+					}
+					if (appid == null) continue;
 					string coverPath = Path.Combine(coverDir, appid + ".jpg");
 					if (!File.Exists(coverPath))
 					{
@@ -1647,7 +1656,8 @@ public partial class LauncherForm : Form
 		storePanel.SuspendLayout();
 		storePanel.Controls.Clear();
 		Panel accounts = new Panel();
-		accounts.Size = new Size(920, 92);
+		int storeWidth = Math.Max(620, storePanel.ClientSize.Width - 52);
+		accounts.Size = new Size(storeWidth, 92);
 		accounts.BackColor = Theme.Card;
 		accounts.Margin = new Padding(0, 0, 0, 18);
 		using (GraphicsPath path = Theme.Round(new Rectangle(0, 0, accounts.Width - 1, accounts.Height - 1), 16))
@@ -1673,7 +1683,7 @@ public partial class LauncherForm : Form
 		steamBtn.AccentColor = Theme.Pink;
 		steamBtn.Filled = true;
 		steamBtn.Size = new Size(140, 34);
-		steamBtn.Location = new Point(620, 30);
+		steamBtn.Location = new Point(storeWidth - 300, 30);
 		steamBtn.Click += delegate { OpenUrl("https://store.steampowered.com/login/"); };
 		accounts.Controls.Add(steamBtn);
 		GlowButton epicBtn = new GlowButton();
@@ -1681,7 +1691,7 @@ public partial class LauncherForm : Form
 		epicBtn.AccentColor = Color.White;
 		epicBtn.Filled = true;
 		epicBtn.Size = new Size(140, 34);
-		epicBtn.Location = new Point(772, 30);
+		epicBtn.Location = new Point(storeWidth - 148, 30);
 		epicBtn.Click += delegate { OpenUrl("https://www.epicgames.com/id/login"); };
 		accounts.Controls.Add(epicBtn);
 		storePanel.Controls.Add(accounts);
@@ -1702,7 +1712,9 @@ public partial class LauncherForm : Form
 			string price = item[2];
 			string image = item[3];
 			Panel card = new Panel();
-			card.Size = new Size(296, 252);
+			int storeCols = Math.Max(2, (storeWidth + 16) / 312);
+			int storeCardW = (storeWidth - (storeCols - 1) * 16) / storeCols;
+			card.Size = new Size(storeCardW, 252);
 			card.BackColor = Theme.Card;
 			card.Margin = new Padding(0, 0, 16, 16);
 			card.Cursor = Cursors.Hand;
@@ -1711,7 +1723,7 @@ public partial class LauncherForm : Form
 				card.Region = new Region(path);
 			}
 			PictureBox pic = new PictureBox();
-			pic.Size = new Size(296, 138);
+			pic.Size = new Size(storeCardW, 138);
 			pic.Location = new Point(0, 0);
 			pic.SizeMode = PictureBoxSizeMode.Zoom;
 			pic.BackColor = Theme.Panel;
@@ -1723,7 +1735,7 @@ public partial class LauncherForm : Form
 			nameLabel.Font = Theme.Display(12f);
 			nameLabel.ForeColor = Theme.Text;
 			nameLabel.AutoEllipsis = true;
-			nameLabel.Size = new Size(264, 24);
+			nameLabel.Size = new Size(storeCardW - 32, 24);
 			nameLabel.Location = new Point(16, 150);
 			card.Controls.Add(nameLabel);
 			Label priceLabel = new Label();
