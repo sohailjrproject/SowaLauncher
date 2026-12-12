@@ -395,6 +395,8 @@ public partial class LauncherForm : Form
 			base.WindowState = FormWindowState.Minimized;
 		};
 		titleBar.Controls.Add(minimize);
+		Panel bell = BuildNotificationBell();
+		titleBar.Controls.Add(bell);
 		titleBar.Resize += delegate
 		{
 			close.Left = titleBar.ClientSize.Width - 44;
@@ -405,6 +407,7 @@ public partial class LauncherForm : Form
 		close.Left = titleBar.ClientSize.Width - 44;
 		maximize.Left = close.Left - 36;
 		minimize.Left = maximize.Left - 36;
+		bell.Left = minimize.Left - 40;
 		Panel panel = new Panel();
 		panel.Dock = DockStyle.Bottom;
 		panel.Height = 1;
