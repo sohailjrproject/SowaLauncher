@@ -9,39 +9,39 @@ namespace SowaLauncher;
 
 public static class Theme
 {
-	public static readonly Color Bg = Color.FromArgb(16, 17, 21);
+	public static readonly Color Bg = Color.FromArgb(0, 0, 0);
 
-	public static readonly Color Sidebar = Color.FromArgb(20, 21, 27);
+	public static readonly Color Sidebar = Color.FromArgb(10, 10, 12);
 
-	public static readonly Color Panel = Color.FromArgb(28, 30, 38);
+	public static readonly Color Panel = Color.FromArgb(28, 28, 30);
 
-	public static readonly Color Panel2 = Color.FromArgb(38, 41, 52);
+	public static readonly Color Panel2 = Color.FromArgb(44, 44, 46);
 
-	public static readonly Color Card = Color.FromArgb(26, 28, 36);
+	public static readonly Color Card = Color.FromArgb(28, 28, 30);
 
-	public static readonly Color CardHover = Color.FromArgb(33, 36, 46);
+	public static readonly Color CardHover = Color.FromArgb(38, 38, 41);
 
-	public static readonly Color Border = Color.FromArgb(52, 55, 68);
+	public static readonly Color Border = Color.FromArgb(56, 56, 58);
 
-	public static readonly Color BorderStrong = Color.FromArgb(82, 86, 104);
+	public static readonly Color BorderStrong = Color.FromArgb(99, 99, 102);
 
-	public static readonly Color Text = Color.FromArgb(245, 246, 250);
+	public static readonly Color Text = Color.FromArgb(255, 255, 255);
 
-	public static readonly Color Muted = Color.FromArgb(154, 158, 170);
+	public static readonly Color Muted = Color.FromArgb(152, 152, 159);
 
-	public static readonly Color Pink = Color.FromArgb(124, 92, 255);
+	public static readonly Color Pink = Color.FromArgb(250, 45, 72);
 
-	public static readonly Color Violet = Color.FromArgb(88, 64, 200);
+	public static readonly Color Violet = Color.FromArgb(198, 30, 55);
 
-	public static readonly Color Cyan = Color.FromArgb(96, 200, 250);
+	public static readonly Color Cyan = Color.FromArgb(250, 45, 72);
 
 	public static readonly Color Gold = Color.FromArgb(255, 201, 71);
 
-	public static readonly Color Green = Color.FromArgb(52, 199, 123);
+	public static readonly Color Green = Color.FromArgb(250, 45, 72);
 
-	public static readonly Color Red = Color.FromArgb(255, 84, 104);
+	public static readonly Color Red = Color.FromArgb(250, 45, 72);
 
-	public static readonly Color FocusRing = Color.FromArgb(124, 92, 255);
+	public static readonly Color FocusRing = Color.FromArgb(250, 45, 72);
 
 	public static readonly Color Ink = Color.FromArgb(6, 8, 15);
 
