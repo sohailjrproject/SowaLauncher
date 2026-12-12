@@ -3391,17 +3391,7 @@ public partial class LauncherForm : Form
 				processStartInfo.CreateNoWindow = false;
 				lowEndLaunching = true;
 				if (leLaunchButton != null) leLaunchButton.Enabled = false;
-				Process process = Process.Start(processStartInfo);
-			if (process != null)
-			{
-				runningGames[game.Name] = process;
-				process.EnableRaisingEvents = true;
-				process.Exited += delegate
-				{
-					runningGames.Remove(game.Name);
-					try { BeginInvoke((MethodInvoker)delegate { RebuildLater(); }); } catch { }
-				};
-			}
+				using (Process process = Process.Start(processStartInfo)) { }
 				ShowToast("LAUNCHING WITH " + TierName(tier) + " PROFILE");
 				leLaunchTime = DateTime.Now;
 				leBoostTicks = 0;
