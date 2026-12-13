@@ -12,3 +12,6 @@ Standalone Windows app: create your own agents and chat with them, powered by a 
 2. Open Agent Studio, tap ↻ Models, build your agent, chat.
 
 Build: `dotnet build -c Release` → `AgentStudio.exe`
+
+## OpenCode alternative
+Agent Studio 1.1: your custom agents get coding tools — list/read/search/write files and run commands in a project folder you pick, with permission prompts before writes/commands. Your agent, your model, your PC.
