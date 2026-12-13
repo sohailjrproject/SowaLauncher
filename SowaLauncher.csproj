@@ -22,7 +22,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="installer\**\*.cs" />
-    <None Remove="installer\**\*" />
+    <None Remove="installer\**\*" /><Compile Remove="localchat\**\*.cs" /><None Remove="localchat\**\*" /><Compile Remove="pcpulse\**\*.cs" /><None Remove="pcpulse\**\*" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="All" />
