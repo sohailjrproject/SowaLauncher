@@ -1,57 +1,96 @@
-using System;using System.Collections.Generic;using System.Drawing;using System.IO;using System.Net.Http;using System.Text;using System.Text.RegularExpressions;using System.Threading.Tasks;using System.Windows.Forms;
+using System;using System.Collections.Generic;using System.Diagnostics;using System.Drawing;using System.IO;using System.Net.Http;using System.Text;using System.Text.RegularExpressions;using System.Threading.Tasks;using System.Windows.Forms;
 namespace LocalChat{
 static class Program{[STAThread]static void Main(){Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);Application.Run(new MainForm());}}
-class Msg{public string Role;public string Content;}
 class MainForm:Form{
- RichTextBox chat;TextBox input,endpoint;ComboBox models;Button send,refresh,newChat;Label status;
- List<Msg> history=new List<Msg>();static readonly HttpClient http=new HttpClient{Timeout=TimeSpan.FromMinutes(10)};
+ RichTextBox chat;TextBox input,endpoint,project;ComboBox models;Button send,refresh;Label status;CheckBox agentMode;
+ List<string[]> history=new List<string[]>();static readonly HttpClient http=new HttpClient{Timeout=TimeSpan.FromMinutes(15)};
  string settingsPath=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),"LocalChat","settings.txt");
- public MainForm(){Text="LocalChat — your local AI";Size=new Size(980,700);MinimumSize=new Size(720,520);StartPosition=FormStartPosition.CenterScreen;BackColor=Color.FromArgb(12,12,12);ForeColor=Color.White;Font=new Font("Segoe UI",11f);
-  var title=new Label{Text="LocalChat",Font=new Font("Segoe UI",22f,FontStyle.Bold),Location=new Point(24,16),Size=new Size(220,38)};Controls.Add(title);
-  status=new Label{Text="Connects to Ollama / LM Studio on your PC. Nothing leaves your computer.",ForeColor=Color.FromArgb(170,170,170),Location=new Point(26,56),Size=new Size(700,24)};Controls.Add(status);
-  endpoint=new TextBox{Text=LoadEndpoint(),Location=new Point(24,88),Size=new Size(300,30),BackColor=Color.FromArgb(26,26,26),ForeColor=Color.White,BorderStyle=BorderStyle.FixedSingle};Controls.Add(endpoint);
-  models=new ComboBox{Location=new Point(336,88),Size=new Size(260,30),BackColor=Color.FromArgb(26,26,26),ForeColor=Color.White,FlatStyle=FlatStyle.Flat,DropDownStyle=ComboBoxStyle.DropDownList};Controls.Add(models);
-  refresh=Btn("↻ Models",608,86,110);refresh.Click+=async(s,e)=>await LoadModels();
-  newChat=Btn("New chat",730,86,110);newChat.Click+=(s,e)=>{history.Clear();chat.Clear();AddLine("LocalChat","New chat. Pick a model and type below.");};
-  chat=new RichTextBox{Location=new Point(24,132),Size=new Size(916,420),Anchor=AnchorStyles.Top|AnchorStyles.Bottom|AnchorStyles.Left|AnchorStyles.Right,BackColor=Color.FromArgb(20,20,20),ForeColor=Color.White,BorderStyle=BorderStyle.None,ReadOnly=true,Font=new Font("Segoe UI",12f)};Controls.Add(chat);
-  input=new TextBox{Location=new Point(24,568),Size=new Size(790,54),Anchor=AnchorStyles.Bottom|AnchorStyles.Left|AnchorStyles.Right,Multiline=true,BackColor=Color.FromArgb(26,26,26),ForeColor=Color.White,BorderStyle=BorderStyle.FixedSingle,Font=new Font("Segoe UI",12f)};Controls.Add(input);
+ public MainForm(){Text="LocalChat — local coding agent";Size=new Size(1040,740);MinimumSize=new Size(760,540);StartPosition=FormStartPosition.CenterScreen;BackColor=Color.FromArgb(10,10,10);ForeColor=Color.White;Font=new Font("Segoe UI",11f);
+  var title=new Label{Text="⌁ LocalChat",Font=new Font("Consolas",20f,FontStyle.Bold),Location=new Point(24,14),Size=new Size(260,36)};Controls.Add(title);
+  status=new Label{Text="OpenCode-style agent, but 100% local models. It can read/edit files and run commands in your project — with your permission.",ForeColor=Color.FromArgb(170,170,170),Location=new Point(26,52),Size=new Size(900,24)};Controls.Add(status);
+  endpoint=new TextBox{Text=LoadSetting(0,"http://localhost:11434"),Location=new Point(24,84),Size=new Size(250,30),BackColor=Color.FromArgb(26,26,26),ForeColor=Color.White,BorderStyle=BorderStyle.FixedSingle};Controls.Add(endpoint);
+  models=new ComboBox{Location=new Point(284,84),Size=new Size(240,30),BackColor=Color.FromArgb(26,26,26),ForeColor=Color.White,FlatStyle=FlatStyle.Flat,DropDownStyle=ComboBoxStyle.DropDownList};Controls.Add(models);
+  refresh=Btn("↻ Models",534,82,105);refresh.Click+=async(s,e)=>await LoadModels();
+  agentMode=new CheckBox{Text="Agent mode (tools)",Checked=true,Location=new Point(652,86),Size=new Size(180,26),ForeColor=Color.White};Controls.Add(agentMode);
+  project=new TextBox{Text=LoadSetting(1,Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)),Location=new Point(24,122),Size=new Size(760,30),BackColor=Color.FromArgb(26,26,26),ForeColor=Color.White,BorderStyle=BorderStyle.FixedSingle};Controls.Add(project);
+  var browse=Btn("Project folder…",794,120,160);browse.Click+=(s,e)=>{using(var d=new FolderBrowserDialog()){d.SelectedPath=project.Text;if(d.ShowDialog()==DialogResult.OK){project.Text=d.SelectedPath;SaveSettings();}}};
+  chat=new RichTextBox{Location=new Point(24,164),Size=new Size(976,420),Anchor=AnchorStyles.Top|AnchorStyles.Bottom|AnchorStyles.Left|AnchorStyles.Right,BackColor=Color.FromArgb(16,16,16),ForeColor=Color.FromArgb(225,225,225),BorderStyle=BorderStyle.None,ReadOnly=true,Font=new Font("Consolas",11f)};Controls.Add(chat);
+  input=new TextBox{Location=new Point(24,600),Size=new Size(850,56),Anchor=AnchorStyles.Bottom|AnchorStyles.Left|AnchorStyles.Right,Multiline=true,BackColor=Color.FromArgb(26,26,26),ForeColor=Color.White,BorderStyle=BorderStyle.FixedSingle,Font=new Font("Consolas",12f)};Controls.Add(input);
   input.KeyDown+=(s,e)=>{if(e.KeyCode==Keys.Enter&&!e.Shift){e.SuppressKeyPress=true;Send();}};
-  send=Btn("Send",826,568,114);send.Anchor=AnchorStyles.Bottom|AnchorStyles.Right;send.Height=54;send.BackColor=Color.FromArgb(230,120,94);send.Click+=(s,e)=>Send();
-  AddLine("LocalChat","Hi! I run 100% on your PC.\n\n1. Install Ollama (ollama.com) or LM Studio\n2. Download a model, e.g. in a terminal:  ollama pull llama3.2\n3. Tap ↻ Models, pick it, and chat.\n\nGood starter models for an RX 580 / 8GB-ish PC: llama3.2 (3B), phi3, qwen2.5:3b, mistral (7B if you have 16GB+ RAM).");
+  send=Btn("Run ⏎",884,600,116);send.Anchor=AnchorStyles.Bottom|AnchorStyles.Right;send.Height=56;send.BackColor=Color.FromArgb(230,120,94);send.Click+=(s,e)=>Send();
+  Line("LocalChat","Local coding agent ready.\n• Pick a model (tool-capable ones work best: qwen2.5-coder, llama3.1, mistral-nemo)\n• Choose your project folder\n• Ask things like: \"explain this project\", \"fix the bug in Program.cs\", \"add a dark mode toggle\"\n• Agent mode lets it read/write files and run commands — it asks before anything that changes files or runs.\n• Commands: /clear  /models  /help");
   Shown+=async(s,e)=>await LoadModels();
  }
  Button Btn(string t,int x,int y,int w){var b=new Button{Text=t,Location=new Point(x,y),Size=new Size(w,34),BackColor=Color.FromArgb(38,38,38),ForeColor=Color.White,FlatStyle=FlatStyle.Flat,Font=new Font("Segoe UI",11f,FontStyle.Bold)};b.FlatAppearance.BorderSize=0;Controls.Add(b);return b;}
- string LoadEndpoint(){try{if(File.Exists(settingsPath))return File.ReadAllText(settingsPath).Trim();}catch{}return "http://localhost:11434";}
- void SaveEndpoint(){try{Directory.CreateDirectory(Path.GetDirectoryName(settingsPath));File.WriteAllText(settingsPath,endpoint.Text.Trim());}catch{}}
+ string LoadSetting(int i,string def){try{if(File.Exists(settingsPath)){var l=File.ReadAllLines(settingsPath);if(l.Length>i&&l[i].Trim().Length>0)return l[i].Trim();}}catch{}return def;}
+ void SaveSettings(){try{Directory.CreateDirectory(Path.GetDirectoryName(settingsPath));File.WriteAllLines(settingsPath,new[]{endpoint.Text.Trim(),project.Text.Trim()});}catch{}}
  string Base{get{return endpoint.Text.Trim().TrimEnd('/');}}
- void AddLine(string who,string text){chat.SelectionStart=chat.TextLength;chat.SelectionColor=who=="You"?Color.FromArgb(230,120,94):Color.FromArgb(140,200,255);chat.SelectionFont=new Font("Segoe UI",12f,FontStyle.Bold);chat.AppendText(who+"\n");chat.SelectionColor=Color.White;chat.SelectionFont=new Font("Segoe UI",12f);chat.AppendText(text+"\n\n");chat.ScrollToCaret();}
- async Task LoadModels(){SaveEndpoint();status.Text="Looking for models at "+Base+" …";
+ void Line(string who,string text){chat.SelectionStart=chat.TextLength;chat.SelectionColor=who=="You"?Color.FromArgb(230,120,94):who=="tool"?Color.FromArgb(255,200,90):Color.FromArgb(140,200,255);chat.SelectionFont=new Font("Consolas",11f,FontStyle.Bold);chat.AppendText(who+" › ");chat.SelectionColor=Color.FromArgb(225,225,225);chat.SelectionFont=new Font("Consolas",11f);chat.AppendText(text+"\n\n");chat.ScrollToCaret();}
+ async Task LoadModels(){SaveSettings();status.Text="Looking for models at "+Base+" …";
   try{string json=await http.GetStringAsync(Base+"/api/tags");models.Items.Clear();
    foreach(Match m in Regex.Matches(json,"\"name\"\\s*:\\s*\"([^\"]+)\""))models.Items.Add(m.Groups[1].Value);
-   if(models.Items.Count>0){models.SelectedIndex=0;status.Text=models.Items.Count+" model(s) found. Pick one and chat — all local.";}
-   else status.Text="Connected, but no models downloaded yet. Try: ollama pull llama3.2";
-  }catch{try{string json=await http.GetStringAsync(Base+"/v1/models");models.Items.Clear();
-    foreach(Match m in Regex.Matches(json,"\"id\"\\s*:\\s*\"([^\"]+)\""))models.Items.Add(m.Groups[1].Value);
-    if(models.Items.Count>0)models.SelectedIndex=0;status.Text=models.Items.Count+" model(s) found (OpenAI-compatible).";
-   }catch{status.Text="Can't reach "+Base+" — is Ollama/LM Studio running? Ollama = http://localhost:11434, LM Studio = http://localhost:1234";}}}
+   if(models.Items.Count>0){models.SelectedIndex=0;status.Text=models.Items.Count+" local model(s). Agent mode: "+(agentMode.Checked?"on":"off")+". Project: "+project.Text;}
+   else status.Text="No models yet — run: ollama pull qwen2.5-coder";
+  }catch{status.Text="Can't reach "+Base+" — start Ollama (ollama serve) or LM Studio server.";}}
  static string Esc(string s){return s.Replace("\\","\\\\").Replace("\"","\\\"").Replace("\r","").Replace("\n","\\n").Replace("\t","\\t");}
- static string Unesc(string s){return Regex.Replace(s,"\\\\(.)",m=>m.Groups[1].Value=="n"?"\n":m.Groups[1].Value=="t"?"\t":m.Groups[1].Value);}
- async void Send(){string text=input.Text.Trim();if(text.Length==0)return;
-  if(models.SelectedItem==null){AddLine("LocalChat","Pick a model first — tap ↻ Models. If none show up, download one: ollama pull llama3.2");return;}
-  input.Clear();AddLine("You",text);history.Add(new Msg{Role="user",Content=text});
-  send.Enabled=false;send.Text="Thinking…";string model=models.SelectedItem.ToString();string reply="";
-  chat.SelectionStart=chat.TextLength;chat.SelectionColor=Color.FromArgb(140,200,255);chat.SelectionFont=new Font("Segoe UI",12f,FontStyle.Bold);chat.AppendText(model+"\n");chat.SelectionColor=Color.White;chat.SelectionFont=new Font("Segoe UI",12f);
-  try{var sb=new StringBuilder();sb.Append("{\"model\":\""+Esc(model)+"\",\"stream\":true,\"messages\":[");
-   for(int i=0;i<history.Count;i++){if(i>0)sb.Append(",");sb.Append("{\"role\":\""+history[i].Role+"\",\"content\":\""+Esc(history[i].Content)+"\"}");}
-   sb.Append("]}");
-   using(var req=new HttpRequestMessage(HttpMethod.Post,Base+"/api/chat")){req.Content=new StringContent(sb.ToString(),Encoding.UTF8,"application/json");
-    using(var resp=await http.SendAsync(req,HttpCompletionOption.ResponseHeadersRead)){
-     if(!resp.IsSuccessStatusCode)throw new Exception("Server said "+(int)resp.StatusCode);
-     using(var stream=await resp.Content.ReadAsStreamAsync())using(var reader=new StreamReader(stream)){
-      string line;while((line=await reader.ReadLineAsync())!=null){
-       var m=Regex.Match(line,"\"content\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"");
-       if(m.Success){string piece=Unesc(m.Groups[1].Value);reply+=piece;chat.AppendText(piece);chat.ScrollToCaret();}}}}}
-   chat.AppendText("\n\n");history.Add(new Msg{Role="assistant",Content=reply});
-  }catch(Exception ex){chat.AppendText("\n\n⚠ Couldn't talk to the model: "+ex.Message+"\nCheck the app (Ollama/LM Studio) is running and the address is right.\n\n");}
-  send.Enabled=true;send.Text="Send";input.Focus();}
+ static string Unesc(string s){return Regex.Replace(s,"\\\\(u[0-9a-fA-F]{4}|.)",m=>{string v=m.Groups[1].Value;if(v.StartsWith("u"))return ((char)Convert.ToInt32(v.Substring(1),16)).ToString();return v=="n"?"\n":v=="t"?"\t":v=="r"?"":v;});}
+ static string Field(string json,string name){var m=Regex.Match(json,"\""+name+"\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"");return m.Success?Unesc(m.Groups[1].Value):"";}
+ string ToolsJson(){return ",\"tools\":["+
+  "{\"type\":\"function\",\"function\":{\"name\":\"list_files\",\"description\":\"List files in project\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}}}}},"+
+  "{\"type\":\"function\",\"function\":{\"name\":\"read_file\",\"description\":\"Read a file\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}}},"+
+  "{\"type\":\"function\",\"function\":{\"name\":\"write_file\",\"description\":\"Create/overwrite a file\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"content\":{\"type\":\"string\"}},\"required\":[\"path\",\"content\"]}}},"+
+  "{\"type\":\"function\",\"function\":{\"name\":\"search_files\",\"description\":\"Search text in project files\",\"parameters\":{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"query\"]}}},"+
+  "{\"type\":\"function\",\"function\":{\"name\":\"run_command\",\"description\":\"Run a shell command in project\",\"parameters\":{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"}},\"required\":[\"command\"]}}}]";}
+ string SafePath(string p){string full=Path.GetFullPath(Path.IsPathRooted(p)?p:Path.Combine(project.Text,p));string root=Path.GetFullPath(project.Text);if(!full.StartsWith(root,StringComparison.OrdinalIgnoreCase))throw new Exception("Path outside project folder blocked: "+p);return full;}
+ bool Confirm(string what){return MessageBox.Show(this,"LocalChat wants to:\n\n"+what+"\n\nAllow?","Permission",MessageBoxButtons.YesNo,MessageBoxIcon.Question)==DialogResult.Yes;}
+ string RunTool(string name,string args){
+  try{
+   if(name=="list_files"){string p=Field(args,"path");string dir=SafePath(string.IsNullOrEmpty(p)?".":p);var sb=new StringBuilder();
+    foreach(var f in Directory.EnumerateFileSystemEntries(dir))sb.AppendLine(Path.GetFileName(f)+(Directory.Exists(f)?"/":""));return sb.ToString();}
+   if(name=="read_file"){string f=SafePath(Field(args,"path"));string t=File.ReadAllText(f);return t.Length>12000?t.Substring(0,12000)+"\n…[truncated]":t;}
+   if(name=="write_file"){string f=SafePath(Field(args,"path"));string c=Field(args,"content");
+    if(!Confirm("Write file:\n"+f+"\n\n"+(c.Length>600?c.Substring(0,600)+"…":c)))return "User denied write.";
+    Directory.CreateDirectory(Path.GetDirectoryName(f));File.WriteAllText(f,c);return "Wrote "+f+" ("+c.Length+" chars)";}
+   if(name=="search_files"){string q=Field(args,"query");var sb=new StringBuilder();int n=0;
+    foreach(var f in Directory.EnumerateFiles(project.Text,"*",SearchOption.AllDirectories)){if(n>=40)break;try{var lines=File.ReadAllLines(f);for(int i=0;i<lines.Length;i++)if(lines[i].IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0){sb.AppendLine(Path.GetFileName(f)+":"+(i+1)+": "+lines[i].Trim());if(++n>=40)break;}}catch{}}
+    return n==0?"No matches.":sb.ToString();}
+   if(name=="run_command"){string cmd=Field(args,"command");
+    if(!Confirm("Run command in "+project.Text+":\n\n"+cmd))return "User denied command.";
+    var psi=new ProcessStartInfo("cmd.exe","/c "+cmd){WorkingDirectory=project.Text,RedirectStandardOutput=true,RedirectStandardError=true,UseShellExecute=false,CreateNoWindow=true};
+    using(var pr=Process.Start(psi)){string o=pr.StandardOutput.ReadToEnd()+pr.StandardError.ReadToEnd();pr.WaitForExit(120000);return o.Length>8000?o.Substring(0,8000)+"\n…[truncated]":o;}}
+   return "Unknown tool "+name;
+  }catch(Exception ex){return "Error: "+ex.Message;}}
+ async void Send(){string text=input.Text.Trim();if(text.Length==0)return;input.Clear();
+  if(text=="/clear"){history.Clear();chat.Clear();Line("LocalChat","Cleared.");return;}
+  if(text=="/models"){await LoadModels();return;}
+  if(text=="/help"){Line("LocalChat","/clear new session · /models refresh · Agent mode = file/command tools with permission prompts.");return;}
+  if(models.SelectedItem==null){Line("LocalChat","Pick a model first (↻ Models). Download one: ollama pull qwen2.5-coder");return;}
+  SaveSettings();Line("You",text);history.Add(new[]{"user",text});
+  send.Enabled=false;send.Text="Working…";string model=models.SelectedItem.ToString();
+  try{
+   for(int step=0;step<12;step++){
+    var sb=new StringBuilder();sb.Append("{\"model\":\""+Esc(model)+"\",\"stream\":false,\"messages\":[");
+    sb.Append("{\"role\":\"system\",\"content\":\""+Esc("You are LocalChat, a local coding agent like OpenCode. Project folder: "+project.Text+". Use tools to inspect before editing. Be concise. Explain changes after making them.")+"\"}");
+    foreach(var h in history)sb.Append(",{\"role\":\""+h[0]+"\",\"content\":\""+Esc(h[1])+"\"}");
+    sb.Append("]");if(agentMode.Checked)sb.Append(ToolsJson());sb.Append("}");
+    string resp;
+    using(var req=new HttpRequestMessage(HttpMethod.Post,Base+"/api/chat")){req.Content=new StringContent(sb.ToString(),Encoding.UTF8,"application/json");
+     using(var r=await http.SendAsync(req)){resp=await r.Content.ReadAsStringAsync();if(!r.IsSuccessStatusCode)throw new Exception(resp);}}
+    var toolMatch=Regex.Match(resp,"\"tool_calls\"\\s*:\\s*\\[\\s*\\{.*?\"name\"\\s*:\\s*\"([^\"]+)\".*?\"arguments\"\\s*:\\s*(\\{.*?\\})\\s*\\}",RegexOptions.Singleline);
+    string content=Field(resp.Substring(resp.IndexOf("\"message\"")>=0?resp.IndexOf("\"message\""):0),"content");
+    if(agentMode.Checked&&toolMatch.Success){
+     string tool=toolMatch.Groups[1].Value,args=toolMatch.Groups[2].Value;
+     if(content.Trim().Length>0)Line(model,content);
+     Line("tool",tool+" "+(args.Length>300?args.Substring(0,300)+"…":args));
+     string result=RunTool(tool,args);
+     Line("tool","→ "+(result.Length>500?result.Substring(0,500)+"…":result));
+     history.Add(new[]{"assistant","Called tool "+tool+" with "+args});
+     history.Add(new[]{"user","Tool result from "+tool+":\n"+result});
+     continue;
+    }
+    Line(model,string.IsNullOrWhiteSpace(content)?"(empty reply — try a tool-capable model like qwen2.5-coder)":content);
+    history.Add(new[]{"assistant",content});break;
+   }
+  }catch(Exception ex){Line("LocalChat","⚠ "+ex.Message+"\nIs Ollama running? Try: ollama serve");}
+  send.Enabled=true;send.Text="Run ⏎";input.Focus();}
 }}

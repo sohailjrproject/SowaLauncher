@@ -13,3 +13,10 @@ A desktop chat app (like ChatGPT/Muse UI) that talks to AI models running **on y
 
 ## Build
 `dotnet build -c Release` → single `LocalChat.exe` (.NET Framework 4.8, Windows).
+
+## Agent mode (OpenCode-style)
+LocalChat 2.0 is a local coding agent: pick a project folder and a tool-capable model
+(`qwen2.5-coder`, `llama3.1`, `mistral-nemo`), then ask it to explain/fix/build code.
+Tools: `list_files`, `read_file`, `search_files`, `write_file`, `run_command`.
+Writes and commands always ask permission first, and file access is locked to the project folder.
+Commands: `/clear`, `/models`, `/help`.
