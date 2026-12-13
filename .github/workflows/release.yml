@@ -20,13 +20,18 @@ jobs:
         shell: pwsh
         run: |
           if (Test-Path app.ico.b64) { [IO.File]::WriteAllBytes("app.ico", [Convert]::FromBase64String((Get-Content app.ico.b64 -Raw))) }
-          dotnet build -c Release
+          dotnet build SowaLauncher.csproj -c Release
       - name: Build installer
         shell: pwsh
         run: |
           Copy-Item bin/Release/net48/SowaLauncher.exe installer/app.bin
           Copy-Item app.ico installer/app.ico
           dotnet build installer/Installer.csproj -c Release
+      - name: Build LocalChat and PCPulse
+        shell: pwsh
+        run: |
+          dotnet build localchat/LocalChat.csproj -c Release
+          dotnet build pcpulse/pc/PCPulse.csproj -c Release
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
@@ -35,3 +40,5 @@ jobs:
           files: |
             bin/Release/net48/SowaLauncher.exe
             installer/bin/Release/net48/SOWA-Setup.exe
+            localchat/bin/Release/net48/LocalChat.exe
+            pcpulse/pc/bin/Release/net48/PCPulse.exe
