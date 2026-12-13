@@ -9,41 +9,77 @@ namespace SowaLauncher;
 
 public static class Theme
 {
-	public static readonly Color Bg = Color.FromArgb(12, 12, 12);
+	// Figma "Game Launcher UI" palette: dark navy surfaces, purple accent.
+	public static readonly Color Bg = Color.FromArgb(11, 14, 24);          // #0B0E18
 
-	public static readonly Color Sidebar = Color.FromArgb(16, 16, 16);
+	public static readonly Color Sidebar = Color.FromArgb(14, 18, 32);     // #0E1220
 
-	public static readonly Color Panel = Color.FromArgb(26, 26, 26);
+	public static readonly Color Panel = Color.FromArgb(21, 26, 43);       // #151A2B
 
-	public static readonly Color Panel2 = Color.FromArgb(34, 34, 34);
+	public static readonly Color Panel2 = Color.FromArgb(23, 29, 48);      // #171D30
 
-	public static readonly Color Card = Color.FromArgb(26, 26, 26);
+	public static readonly Color Card = Color.FromArgb(21, 26, 43);        // #151A2B
 
-	public static readonly Color CardHover = Color.FromArgb(34, 34, 34);
+	public static readonly Color CardHover = Color.FromArgb(27, 33, 56);   // #1B2138
 
-	public static readonly Color Border = Color.FromArgb(44, 44, 44);
+	public static readonly Color Border = Color.FromArgb(35, 43, 69);      // #232B45
 
-	public static readonly Color BorderStrong = Color.FromArgb(90, 90, 90);
+	public static readonly Color BorderStrong = Color.FromArgb(51, 64, 107);
 
-	public static readonly Color Text = Color.FromArgb(255, 255, 255);
+	public static readonly Color Text = Color.FromArgb(242, 244, 255);     // #F2F4FF
 
-	public static readonly Color Muted = Color.FromArgb(154, 154, 154);
-
-	public static readonly Color Pink = Color.FromArgb(230, 120, 94);
-
-	public static readonly Color Violet = Color.FromArgb(173, 63, 38);
-
-	public static readonly Color Cyan = Color.FromArgb(230, 120, 94);
+	public static readonly Color Muted = Color.FromArgb(139, 147, 173);    // #8B93AD
 
 	public static readonly Color Gold = Color.FromArgb(255, 201, 71);
 
-	public static readonly Color Green = Color.FromArgb(230, 120, 94);
+	public static readonly Color Green = Color.FromArgb(47, 214, 123);     // #2FD67B
 
-	public static readonly Color Red = Color.FromArgb(230, 120, 94);
-
-	public static readonly Color FocusRing = Color.FromArgb(230, 120, 94);
+	public static readonly Color Red = Color.FromArgb(255, 84, 112);
 
 	public static readonly Color Ink = Color.FromArgb(6, 8, 15);
+
+	// Mutable accent (Settings > Appearance). Default is the design's #7C5CFF.
+	private static Color accent = Color.FromArgb(124, 92, 255);
+
+	public static Color Accent { get { return accent; } }
+
+	public static Color Lavender { get { return MixColor(accent, Color.White, 0.38); } } // ~#A78BFA at default
+
+	public static void SetAccent(Color color)
+	{
+		accent = Color.FromArgb(255, color.R, color.G, color.B);
+	}
+
+	public static string AccentHex
+	{
+		get { return "#" + accent.R.ToString("X2") + accent.G.ToString("X2") + accent.B.ToString("X2"); }
+	}
+
+	public static bool TryParseHex(string hex, out Color color)
+	{
+		color = accent;
+		try
+		{
+			if (string.IsNullOrEmpty(hex)) return false;
+			hex = hex.Trim().TrimStart('#');
+			if (hex.Length != 6) return false;
+			int r = Convert.ToInt32(hex.Substring(0, 2), 16);
+			int g = Convert.ToInt32(hex.Substring(2, 2), 16);
+			int b = Convert.ToInt32(hex.Substring(4, 2), 16);
+			color = Color.FromArgb(r, g, b);
+			return true;
+		}
+		catch { return false; }
+	}
+
+	// Legacy accent aliases used across the app; they follow the live accent.
+	public static Color Pink { get { return accent; } }
+
+	public static Color Violet { get { return ScaleColor(accent, 0.78); } }
+
+	public static Color Cyan { get { return Lavender; } }
+
+	public static Color FocusRing { get { return accent; } }
 
 	private static FontFamily orbitronFamily;
 
@@ -60,7 +96,7 @@ public static class Theme
 
 	public static Font Body(float size, FontStyle style)
 	{
-		return CachedFont("body|" + size + "|" + (int)style, delegate { return new Font("Poppins", size, style, GraphicsUnit.Point); });
+		return CachedFont("body|" + size + "|" + (int)style, delegate { return new Font("Segoe UI", size, style, GraphicsUnit.Point); });
 	}
 
 	private static Font CachedFont(string key, Func<Font> create)
@@ -127,7 +163,7 @@ public static class Theme
 
 	public static Font Display(float size)
 	{
-		return CachedFont("display|" + size, delegate { return new Font("Poppins", size, FontStyle.Bold, GraphicsUnit.Point); });
+		return CachedFont("display|" + size, delegate { return new Font("Segoe UI", size, FontStyle.Bold, GraphicsUnit.Point); });
 	}
 
 	private static double Luminance(Color c)

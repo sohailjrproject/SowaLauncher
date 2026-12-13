@@ -42,18 +42,18 @@ public class NavButton : Control
 	protected override void OnPaint(PaintEventArgs e)
 	{
 		e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-		Rectangle r = new Rectangle(0, 0, base.Width, base.Height);
+		Rectangle r = new Rectangle(0, 0, base.Width - 1, base.Height - 1);
 		if (selected)
 		{
-			using (GraphicsPath path = Theme.Round(r, 12))
-			using (SolidBrush brush = new SolidBrush(Theme.Alpha(Color.White, 22)))
+			using (GraphicsPath path = Theme.Round(r, 8))
+			using (SolidBrush brush = new SolidBrush(Theme.Accent))
 			{
 				e.Graphics.FillPath(brush, path);
 			}
 		}
 		else if (hover)
 		{
-			using (GraphicsPath path = Theme.Round(r, 12))
+			using (GraphicsPath path = Theme.Round(r, 8))
 			using (SolidBrush brush = new SolidBrush(Theme.Alpha(Color.White, 13)))
 			{
 				e.Graphics.FillPath(brush, path);
@@ -61,16 +61,17 @@ public class NavButton : Control
 		}
 		if (focused)
 		{
-			using (GraphicsPath path = Theme.Round(new Rectangle(1, 1, base.Width - 2, base.Height - 2), 4))
-			using (Pen pen = new Pen(Theme.FocusRing, 1.5f))
+			using (GraphicsPath path = Theme.Round(new Rectangle(1, 1, base.Width - 3, base.Height - 3), 8))
+			using (Pen pen = new Pen(selected ? Color.White : Theme.FocusRing, 1.5f))
 			{
 				e.Graphics.DrawPath(pen, path);
 			}
 		}
-		Color foreColor = selected ? Theme.Text : (hover ? Theme.MixColor(Theme.Muted, Theme.Text, 0.55) : Theme.Muted);
-		Color iconColor = selected ? Theme.Pink : foreColor;
-		DrawIcon(e.Graphics, IconKind, new Rectangle(12, (base.Height - 18) / 2, 18, 18), iconColor, selected);
-		TextRenderer.DrawText(e.Graphics, Text, Font, new Rectangle(40, 0, base.Width - 46, base.Height), foreColor, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter);
+		Color foreColor = selected ? Color.White : (hover ? Theme.MixColor(Theme.Muted, Theme.Text, 0.55) : Theme.Muted);
+		Color iconColor = foreColor;
+		bool compact = base.Width < 90;
+		DrawIcon(e.Graphics, IconKind, new Rectangle(compact ? (base.Width - 18) / 2 : 12, (base.Height - 18) / 2, 18, 18), iconColor, selected);
+		if (!compact) TextRenderer.DrawText(e.Graphics, Text, Font, new Rectangle(40, 0, base.Width - 46, base.Height), foreColor, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter);
 	}
 
 	private void DrawIcon(Graphics g, string kind, Rectangle box, Color color, bool active)
@@ -175,6 +176,24 @@ public class NavButton : Control
 				g.FillEllipse(brush, box.X + 3, box.Y + 11, 6, 5);
 				g.FillEllipse(brush, box.X + 10, box.Y + 11, 6, 5);
 			}
+			break;
+		}
+		case "home":
+		{
+			g.DrawLines(pen, new PointF[] { new PointF(box.X + 2, num2), new PointF(num, box.Y + 2), new PointF(box.X + box.Width - 2, num2) });
+			g.DrawLines(pen, new PointF[] { new PointF(box.X + 4, num2 - 1), new PointF(box.X + 4, box.Y + box.Height - 2), new PointF(box.X + box.Width - 4, box.Y + box.Height - 2), new PointF(box.X + box.Width - 4, num2 - 1) });
+			break;
+		}
+		case "store":
+		{
+			g.DrawLines(pen, new PointF[] { new PointF(box.X + 2, box.Y + 3), new PointF(box.X + 5, box.Y + 3), new PointF(box.X + 7, box.Y + 12), new PointF(box.X + box.Width - 2, box.Y + 12) });
+			using (SolidBrush brushS = new SolidBrush(color)) { g.FillEllipse(brushS, box.X + 6, box.Y + box.Height - 3, 3, 3); g.FillEllipse(brushS, box.X + box.Width - 5, box.Y + box.Height - 3, 3, 3); }
+			break;
+		}
+		case "profile":
+		{
+			g.DrawEllipse(pen, num - 3.5f, box.Y + 2, 7, 7);
+			g.DrawArc(pen, box.X + 2, box.Y + 9, box.Width - 4, 12, 180, 180);
 			break;
 		}
 		default:

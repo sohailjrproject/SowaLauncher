@@ -21,7 +21,7 @@ public partial class LauncherForm : Form
 
 	private List<GameEntry> games = new List<GameEntry>();
 
-	private string currentView = "library";
+	private string currentView = "home";
 
 	private string searchText = "";
 
@@ -59,7 +59,37 @@ public partial class LauncherForm : Form
 
 	private GlowButton scanButton;
 
+	private NavButton navHome;
+
 	private NavButton navLibrary;
+
+	internal AppSettings uiSettings = new AppSettings();
+
+	public bool PlaytimeBadgesVisible { get { return uiSettings == null || uiSettings.ShowPlaytimeBadges; } }
+
+	private Panel sidebarUserCard;
+
+	private Label sidebarUserName;
+
+	private Label sidebarUserStatus;
+
+	private AvatarPanel sidebarAvatar;
+
+	private AvatarPanel topAvatar;
+
+	private Label topUserName;
+
+	private Panel logoTextPanel;
+
+	private GlowButton pillAll;
+
+	private GlowButton pillInstalled;
+
+	private GlowButton pillFavorites;
+
+	private string homeFilter = "all";
+
+	private Panel homePanel;
 
 	private NavButton navFavorites;
 
@@ -182,13 +212,16 @@ public partial class LauncherForm : Form
 		base.StartPosition = FormStartPosition.CenterScreen;
 		BackColor = Theme.Border;
 		base.Padding = new Padding(1);
-		base.ClientSize = new Size(1280, 800);
+		base.ClientSize = new Size(1440, 900);
 		MinimumSize = new Size(900, 600);
 		base.AllowDrop = true;
 		DoubleBuffered = true;
 		base.KeyPreview = true;
 		SetStyle(ControlStyles.ResizeRedraw | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, value: true);
 		LoadLibrary();
+		uiSettings = AppSettings.Load();
+		Color savedAccent;
+		if (Theme.TryParseHex(uiSettings.AccentHex, out savedAccent)) Theme.SetAccent(savedAccent);
 		BuildUi();
 		toastTimer = new Timer();
 		toastTimer.Interval = 3500;
@@ -202,7 +235,10 @@ public partial class LauncherForm : Form
 		timer.Tick += value;
 		base.Shown += delegate
 		{
-			Win32.SetCue(searchBox, "Search games");
+			LayoutSidebar();
+			LayoutTopBar();
+			if (currentView == "home") RebuildHome();
+			Win32.SetCue(searchBox, "Search games, friends, store\u2026");
 			if (games.Count == 0) ScanPcGames();
 			else
 			{
@@ -210,12 +246,12 @@ public partial class LauncherForm : Form
 				{
 					DownloadCovers();
 					SaveLibrary();
-					try { BeginInvoke((MethodInvoker)delegate { RebuildLibrary(); }); } catch { }
+					try { BeginInvoke((MethodInvoker)delegate { RebuildLibrary(); if (currentView == "home") RebuildHome(); }); } catch { }
 				});
 				coverThread.IsBackground = true;
 				coverThread.Start();
 			}
-			Updater.CheckInBackground(this, false);
+			if (uiSettings.AutoUpdates) Updater.CheckInBackground(this, false);
 			if (!string.IsNullOrEmpty(libraryLoadWarning))
 			{
 				ShowToast(libraryLoadWarning);
@@ -293,244 +329,430 @@ public partial class LauncherForm : Form
 
 	private void BuildUi()
 	{
+		BackColor = Theme.Bg;
 		titleBar = new Panel();
 		titleBar.Dock = DockStyle.Top;
-		titleBar.Height = 56;
+		titleBar.Height = 60;
 		titleBar.BackColor = Theme.Bg;
 		sidebar = new Panel();
 		sidebar.Dock = DockStyle.Left;
-		sidebar.Width = 232;
+		sidebar.Width = uiSettings.SidebarCompact ? 68 : 215;
 		sidebar.BackColor = Theme.Sidebar;
 		content = new Panel();
 		content.Dock = DockStyle.Fill;
 		content.BackColor = Theme.Bg;
-		content.Padding = new Padding(24, 16, 24, 12);
+		content.Padding = new Padding(24, 8, 24, 8);
+		// Last added docks first: sidebar takes the full height, the top bar
+		// sits over the main area only, content fills what is left.
 		base.Controls.Add(content);
-		base.Controls.Add(sidebar);
 		base.Controls.Add(titleBar);
-		BuildTitleBar();
+		base.Controls.Add(sidebar);
 		BuildSidebar();
+		BuildTitleBar();
 		BuildContent();
-		ShowView("library");
+		RefreshIdentity();
+		ShowView("home");
 	}
 
 	private void BuildTitleBar()
 	{
 		titleBar.Paint += delegate(object sender, PaintEventArgs e)
 		{
-			e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-			using LinearGradientBrush brush = new LinearGradientBrush(titleBar.ClientRectangle, Theme.Bg, Theme.Sidebar, LinearGradientMode.Vertical);
-			e.Graphics.FillRectangle(brush, titleBar.ClientRectangle);
+			using Pen pen = new Pen(Theme.Border, 1f);
+			e.Graphics.DrawLine(pen, 0, titleBar.Height - 1, titleBar.Width, titleBar.Height - 1);
 		};
-		LogoMark logoMark = new LogoMark();
-		logoMark.Location = new Point(24, 13);
-		logoMark.Size = new Size(30, 30);
-		logoMark.MouseDown += delegate
-		{
-			Win32.DragWindow(this);
-		};
-		logoMark.DoubleClick += delegate
-		{
-			ToggleMaximize();
-		};
-		titleBar.Controls.Add(logoMark);
-		Label label = new Label();
-		label.Text = "SOWA";
-		label.Font = Theme.Display(15f);
-		label.ForeColor = Theme.Text;
-		label.AutoSize = true;
-		label.Location = new Point(62, 8);
-		label.MouseDown += delegate
-		{
-			Win32.DragWindow(this);
-		};
-		label.DoubleClick += delegate
-		{
-			ToggleMaximize();
-		};
-		titleBar.Controls.Add(label);
-		Label label2 = new Label();
-		label2.Text = "GAME LAUNCHER";
-		label2.Font = Theme.Body(7.2f, FontStyle.Bold);
-		label2.ForeColor = Theme.Pink;
-		label2.AutoSize = true;
-		label2.Location = new Point(64, 33);
-		label2.MouseDown += delegate
-		{
-			Win32.DragWindow(this);
-		};
-		label2.DoubleClick += delegate
-		{
-			ToggleMaximize();
-		};
-		titleBar.Controls.Add(label2);
+		BuildSearchHost();
+		titleBar.Controls.Add(searchHost);
+		pillAll = MakeFilterPill("All Games", "all");
+		pillInstalled = MakeFilterPill("Installed", "installed");
+		pillFavorites = MakeFilterPill("Favorites", "favorites");
+		titleBar.Controls.Add(pillAll);
+		titleBar.Controls.Add(pillInstalled);
+		titleBar.Controls.Add(pillFavorites);
 		WindowButton close = new WindowButton();
 		close.Kind = "close";
 		close.AccessibleName = "Close window";
 		close.Danger = true;
-		close.Size = new Size(30, 30);
+		close.Size = new Size(34, 34);
 		close.Top = 13;
-		close.Click += delegate
-		{
-			Close();
-		};
+		close.Click += delegate { Close(); };
 		titleBar.Controls.Add(close);
 		WindowButton maximize = new WindowButton();
 		maximize.Kind = "maximize";
 		maximize.AccessibleName = "Maximize or restore window";
-		maximize.Size = new Size(30, 30);
+		maximize.Size = new Size(34, 34);
 		maximize.Top = 13;
-		maximize.Click += delegate
-		{
-			ToggleMaximize();
-		};
+		maximize.Click += delegate { ToggleMaximize(); };
 		titleBar.Controls.Add(maximize);
 		WindowButton minimize = new WindowButton();
 		minimize.Kind = "minimize";
 		minimize.AccessibleName = "Minimize window";
-		minimize.Size = new Size(30, 30);
+		minimize.Size = new Size(34, 34);
 		minimize.Top = 13;
-		minimize.Click += delegate
-		{
-			base.WindowState = FormWindowState.Minimized;
-		};
+		minimize.Click += delegate { base.WindowState = FormWindowState.Minimized; };
 		titleBar.Controls.Add(minimize);
 		Panel bell = BuildNotificationBell();
 		titleBar.Controls.Add(bell);
-		titleBar.Resize += delegate
+		topAvatar = new AvatarPanel();
+		topAvatar.Size = new Size(36, 36);
+		topAvatar.Top = 12;
+		topAvatar.ShowOnlineDot = true;
+		topAvatar.Cursor = Cursors.Hand;
+		topAvatar.AccessibleName = "Your profile";
+		topAvatar.Click += delegate { ShowView("profile"); };
+		titleBar.Controls.Add(topAvatar);
+		topUserName = new Label();
+		topUserName.Font = Theme.Body(9.5f, FontStyle.Bold);
+		topUserName.ForeColor = Theme.Text;
+		topUserName.AutoEllipsis = true;
+		topUserName.UseMnemonic = false;
+		topUserName.Size = new Size(110, 36);
+		topUserName.Top = 12;
+		topUserName.TextAlign = ContentAlignment.MiddleLeft;
+		topUserName.Cursor = Cursors.Hand;
+		topUserName.Click += delegate { ShowView("profile"); };
+		titleBar.Controls.Add(topUserName);
+		titleBar.Resize += delegate { LayoutTopBar(close, maximize, minimize, bell); };
+		LayoutTopBar(close, maximize, minimize, bell);
+		titleBar.MouseDown += delegate(object sender, MouseEventArgs e)
 		{
-			close.Left = titleBar.ClientSize.Width - 44;
-			maximize.Left = close.Left - 36;
-			minimize.Left = maximize.Left - 36;
-			bell.Left = minimize.Left - 40;
+			if (e.Y < 10) Win32.DragWindow(this);
 		};
-		close.Left = titleBar.ClientSize.Width - 44;
-		maximize.Left = close.Left - 36;
-		minimize.Left = maximize.Left - 36;
-		bell.Left = minimize.Left - 40;
-		Panel panel = new Panel();
-		panel.Dock = DockStyle.Bottom;
-		panel.Height = 1;
-		panel.BackColor = Theme.Border;
-		titleBar.Controls.Add(panel);
-		titleBar.MouseDown += delegate
+		titleBar.DoubleClick += delegate { ToggleMaximize(); };
+	}
+
+	private GlowButton MakeFilterPill(string text, string filter)
+	{
+		GlowButton pill = new GlowButton();
+		pill.Text = text;
+		pill.Font = Theme.Body(9f, FontStyle.Bold);
+		pill.AccentColor = Theme.Accent;
+		pill.Filled = true;
+		pill.ExactColor = true;
+		pill.Size = new Size(text.Length > 10 ? 104 : 92, 34);
+		pill.Top = 13;
+		pill.Click += delegate { SetHomeFilter(filter); };
+		return pill;
+	}
+
+	private void SetHomeFilter(string filter)
+	{
+		homeFilter = filter;
+		UpdateFilterPills();
+		if (currentView == "home")
 		{
-			Win32.DragWindow(this);
-		};
-		titleBar.DoubleClick += delegate
+			RebuildHome();
+		}
+		else if (filter == "favorites")
 		{
-			ToggleMaximize();
+			ShowView("favorites");
+		}
+		else
+		{
+			ShowView("library");
+		}
+	}
+
+	private void UpdateFilterPills()
+	{
+		if (pillAll == null) return;
+		string active = currentView == "favorites" ? "favorites" : homeFilter;
+		GlowButton[] pills = new GlowButton[] { pillAll, pillInstalled, pillFavorites };
+		string[] names = new string[] { "all", "installed", "favorites" };
+		for (int i = 0; i < pills.Length; i++)
+		{
+			bool selected = active == names[i];
+			pills[i].Dark = !selected;
+			pills[i].ExactColor = selected;
+			pills[i].AccentColor = Theme.Accent;
+			pills[i].Invalidate();
+		}
+	}
+
+	private void LayoutTopBar(WindowButton close, WindowButton maximize, WindowButton minimize, Panel bell)
+	{
+		if (titleBar == null) return;
+		int width = titleBar.ClientSize.Width;
+		if (width <= 0) width = 900;
+		close.Left = width - 46;
+		maximize.Left = close.Left - 38;
+		minimize.Left = maximize.Left - 38;
+		bell.Left = minimize.Left - 46;
+		bell.Top = 12;
+		if (topUserName != null) topUserName.Left = bell.Left - 118;
+		if (topAvatar != null) topAvatar.Left = bell.Left - 162;
+		bool showPills = width >= 860;
+		if (pillAll != null) pillAll.Visible = showPills && (currentView == "home" || currentView == "library" || currentView == "favorites");
+		if (pillInstalled != null) pillInstalled.Visible = pillAll != null && pillAll.Visible;
+		if (pillFavorites != null) pillFavorites.Visible = pillAll != null && pillAll.Visible;
+		if (topUserName != null) topUserName.Visible = width >= 760;
+		if (searchHost != null)
+		{
+			int pillsWidth = (pillAll != null && pillAll.Visible) ? 316 : 0;
+			int rightEdge = (topAvatar != null ? topAvatar.Left : bell.Left) - 16;
+			searchHost.Left = 24;
+			searchHost.Top = 12;
+			searchHost.Width = Math.Max(200, Math.Min(430, rightEdge - pillsWidth - 40));
+			if (searchBox != null) searchBox.Width = Math.Max(110, searchHost.Width - 82);
+			if (clearSearchButton != null) clearSearchButton.Left = Math.Max(0, searchHost.Width - 38);
+			int x = searchHost.Left + searchHost.Width + 14;
+			if (pillAll != null) { pillAll.Left = x; x += pillAll.Width + 8; }
+			if (pillInstalled != null) { pillInstalled.Left = x; x += pillInstalled.Width + 8; }
+			if (pillFavorites != null) { pillFavorites.Left = x; }
+		}
+	}
+
+	private void LayoutTopBar()
+	{
+		// Re-run layout with the controls already in the top bar.
+		if (titleBar == null) return;
+		foreach (Control control in titleBar.Controls)
+		{
+			if (control is WindowButton && ((WindowButton)control).Kind == "close")
+			{
+				WindowButton close = (WindowButton)control;
+				WindowButton maximize = null;
+				WindowButton minimize = null;
+				foreach (Control other in titleBar.Controls)
+				{
+					if (other is WindowButton && ((WindowButton)other).Kind == "maximize") maximize = (WindowButton)other;
+					if (other is WindowButton && ((WindowButton)other).Kind == "minimize") minimize = (WindowButton)other;
+				}
+				if (maximize != null && minimize != null && notificationBell != null)
+				{
+					LayoutTopBar(close, maximize, minimize, notificationBell);
+				}
+				return;
+			}
+		}
+	}
+
+	private void BuildSearchHost()
+	{
+		searchHost = new Panel();
+		searchHost.Location = new Point(24, 12);
+		searchHost.Size = new Size(400, 36);
+		searchHost.BackColor = Theme.Panel2;
+		bool searchFocused = false;
+		searchHost.Paint += delegate(object sender, PaintEventArgs e)
+		{
+			e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+			using GraphicsPath path2 = Theme.Round(new Rectangle(0, 0, searchHost.Width - 1, searchHost.Height - 1), 18);
+			using Pen pen3 = new Pen(searchFocused ? Theme.FocusRing : Theme.Border, searchFocused ? 1.6f : 1f);
+			e.Graphics.DrawPath(pen3, path2);
 		};
+		searchHost.Resize += delegate
+		{
+			using GraphicsPath path = Theme.Round(new Rectangle(0, 0, searchHost.Width, searchHost.Height), 18);
+			searchHost.Region = new Region(path);
+		};
+		Panel icon = new Panel();
+		icon.Location = new Point(12, 9);
+		icon.Size = new Size(18, 18);
+		icon.BackColor = Theme.Panel2;
+		icon.Paint += delegate(object sender, PaintEventArgs e)
+		{
+			e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+			using Pen pen2 = new Pen(Theme.Muted, 1.7f);
+			e.Graphics.DrawEllipse(pen2, 2, 2, 9, 9);
+			e.Graphics.DrawLine(pen2, 10, 10, 15, 15);
+		};
+		searchHost.Controls.Add(icon);
+		searchBox = new TextBox();
+		searchBox.Location = new Point(38, 9);
+		searchBox.Width = 320;
+		searchBox.Font = Theme.Body(9.5f);
+		searchBox.BackColor = Theme.Panel2;
+		searchBox.ForeColor = Theme.Text;
+		searchBox.BorderStyle = BorderStyle.None;
+		searchBox.GotFocus += delegate { searchFocused = true; searchHost.Invalidate(); };
+		searchBox.LostFocus += delegate { searchFocused = false; searchHost.Invalidate(); };
+		searchTimer = new Timer();
+		searchTimer.Interval = 180;
+		searchTimer.Tick += delegate
+		{
+			searchTimer.Stop();
+			if (currentView == "home") RebuildHome();
+			else if (currentView == "library" || currentView == "favorites") RebuildLibrary();
+		};
+		searchBox.TextChanged += delegate
+		{
+			searchText = searchBox.Text.Trim();
+			if (clearSearchButton != null) clearSearchButton.Visible = searchText.Length > 0;
+			if (searchTimer != null) { searchTimer.Stop(); searchTimer.Start(); }
+		};
+		searchBox.KeyDown += delegate(object sender, KeyEventArgs e)
+		{
+			if (e.KeyCode == Keys.Return && currentView != "home" && currentView != "library" && currentView != "favorites")
+			{
+				ShowView("library");
+				e.SuppressKeyPress = true;
+			}
+		};
+		searchHost.Controls.Add(searchBox);
+		clearSearchButton = new GlowButton();
+		clearSearchButton.Text = "\u00d7";
+		clearSearchButton.Font = Theme.Body(13f, FontStyle.Bold);
+		clearSearchButton.AccentColor = Theme.Muted;
+		clearSearchButton.Filled = false;
+		clearSearchButton.Size = new Size(28, 26);
+		clearSearchButton.Location = new Point(364, 5);
+		clearSearchButton.Visible = false;
+		clearSearchButton.AccessibleName = "Clear search";
+		clearSearchButton.Click += delegate { searchBox.Text = ""; searchBox.Focus(); };
+		searchHost.Controls.Add(clearSearchButton);
+	}
+
+	// Refresh sidebar/top-bar identity (name + avatar) from the profile.
+	private void RefreshIdentity()
+	{
+		string name = ProfileName;
+		string initial = name.Length > 0 ? name.Substring(0, 1).ToUpperInvariant() : "S";
+		if (sidebarUserName != null) sidebarUserName.Text = name;
+		if (topUserName != null) topUserName.Text = name;
+		if (sidebarAvatar != null) { sidebarAvatar.Initial = initial; sidebarAvatar.Invalidate(); }
+		if (topAvatar != null) { topAvatar.Initial = initial; topAvatar.Invalidate(); }
+		UpdateCount();
+	}
+
+	private NavButton MakeNav(string text, string icon, string view, int top)
+	{
+		NavButton nav = new NavButton();
+		nav.Text = text;
+		nav.IconKind = icon;
+		nav.AccessibleName = text;
+		nav.Location = new Point(12, top);
+		nav.Size = new Size(Math.Max(44, sidebar.Width - 24), 38);
+		nav.Click += delegate { ShowView(view); };
+		sidebar.Controls.Add(nav);
+		return nav;
 	}
 
 	private void BuildSidebar()
 	{
 		sidebar.Paint += delegate(object sender, PaintEventArgs e)
 		{
-			e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-			using (LinearGradientBrush brush = new LinearGradientBrush(sidebar.ClientRectangle, Theme.Sidebar, Theme.Bg, LinearGradientMode.Vertical))
-			{
-				e.Graphics.FillRectangle(brush, sidebar.ClientRectangle);
-			}
-			using Pen pen2 = new Pen(Theme.Alpha(Color.White, 20), 1f);
-			e.Graphics.DrawLine(pen2, sidebar.Width - 1, 0, sidebar.Width - 1, sidebar.Height);
+			using Pen pen = new Pen(Theme.Border, 1f);
+			e.Graphics.DrawLine(pen, sidebar.Width - 1, 0, sidebar.Width - 1, sidebar.Height);
 		};
+		LogoMark logoMark = new LogoMark();
+		logoMark.Location = new Point(16, 16);
+		logoMark.Size = new Size(38, 38);
+		logoMark.Cursor = Cursors.Hand;
+		logoMark.Click += delegate { ShowView("home"); };
+		logoMark.MouseDown += delegate { Win32.DragWindow(this); };
+		sidebar.Controls.Add(logoMark);
+		logoTextPanel = new Panel();
+		logoTextPanel.Location = new Point(64, 14);
+		logoTextPanel.Size = new Size(140, 42);
+		logoTextPanel.BackColor = Color.Transparent;
+		Label brand = new Label();
+		brand.Text = "SOWA";
+		brand.Font = Theme.Display(16f);
+		brand.ForeColor = Theme.Text;
+		brand.AutoSize = true;
+		brand.Location = new Point(0, 0);
+		logoTextPanel.Controls.Add(brand);
+		Label brandSub = new Label();
+		brandSub.Text = "L A U N C H E R";
+		brandSub.Font = Theme.Body(7f, FontStyle.Bold);
+		brandSub.ForeColor = Theme.Muted;
+		brandSub.AutoSize = true;
+		brandSub.Location = new Point(1, 26);
+		logoTextPanel.Controls.Add(brandSub);
+		sidebar.Controls.Add(logoTextPanel);
 		Label menuLabel = new Label();
-		menuLabel.Text = "MENU";
+		menuLabel.Text = "M E N U";
 		menuLabel.Font = Theme.Body(7.5f, FontStyle.Bold);
 		menuLabel.ForeColor = Theme.Muted;
 		menuLabel.AutoSize = true;
-		menuLabel.Location = new Point(16, 40);
+		menuLabel.Location = new Point(16, 78);
+		menuLabel.Tag = "menuLabel";
 		sidebar.Controls.Add(menuLabel);
-		navLibrary = new NavButton();
-		navLibrary.Text = "Library";
-		navLibrary.IconKind = "library";
-		navLibrary.Location = new Point(8, 64);
-		navLibrary.Size = new Size(232, 44);
-		navLibrary.Selected = true;
-		navLibrary.Click += delegate
+		int y = 102;
+		navHome = MakeNav("Home", "home", "home", y); y += 44;
+		navLibrary = MakeNav("Library", "library", "library", y); y += 44;
+		navStore = MakeNav("Store", "store", "store", y); y += 44;
+		navXbox = MakeNav("Xbox", "xbox", "xbox", y); y += 44;
+		navMusic = MakeNav("Music", "music", "music", y); y += 44;
+		navProfile = MakeNav("Profile", "profile", "profile", y); y += 44;
+		navSettings = MakeNav("Settings", "settings", "settings", y); y += 44;
+		navFavorites = MakeNav("Favorites", "favorites", "favorites", y); y += 44;
+		// User card pinned to the sidebar bottom.
+		sidebarUserCard = new Panel();
+		sidebarUserCard.Height = 64;
+		sidebarUserCard.BackColor = Theme.Panel;
+		sidebarUserCard.Cursor = Cursors.Hand;
+		sidebarUserCard.Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
+		sidebarUserCard.Paint += delegate(object sender, PaintEventArgs e)
 		{
-			ShowView("library");
+			e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+			using GraphicsPath path = Theme.Round(new Rectangle(0, 0, sidebarUserCard.Width - 1, sidebarUserCard.Height - 1), 12);
+			using Pen pen = new Pen(Theme.Border, 1f);
+			e.Graphics.DrawPath(pen, path);
 		};
-		sidebar.Controls.Add(navLibrary);
-		navFavorites = new NavButton();
-		navFavorites.Text = "Favorites";
-		navFavorites.IconKind = "favorites";
-		navFavorites.Location = new Point(8, 112);
-		navFavorites.Size = new Size(232, 44);
-		navFavorites.Click += delegate
+		sidebarUserCard.Resize += delegate
 		{
-			ShowView("favorites");
+			using GraphicsPath path = Theme.Round(new Rectangle(0, 0, sidebarUserCard.Width, sidebarUserCard.Height), 12);
+			sidebarUserCard.Region = new Region(path);
 		};
-		sidebar.Controls.Add(navFavorites);
-		navSettings = new NavButton();
-		navSettings.Text = "Settings";
-		navSettings.IconKind = "settings";
-		navSettings.Location = new Point(8, 352);
-		navSettings.Size = new Size(232, 44);
-		navSettings.Click += delegate
-		{
-			ShowView("settings");
-		};
-		sidebar.Controls.Add(navSettings);
-		navStore = new NavButton();
-		navStore.Text = "Store";
-		navStore.IconKind = "library";
-		navStore.Location = new Point(8, 160);
-		navStore.Size = new Size(232, 44);
-		navStore.Click += delegate { ShowView("store"); };
-		sidebar.Controls.Add(navStore);
-		navXbox = new NavButton();
-		navXbox.Text = "Xbox";
-		navXbox.IconKind = "xbox";
-		navXbox.Location = new Point(8, 208);
-		navXbox.Size = new Size(232, 44);
-		navXbox.Click += delegate { ShowView("xbox"); };
-		sidebar.Controls.Add(navXbox);
-		navMusic = new NavButton();
-		navMusic.Text = "Music";
-		navMusic.IconKind = "music";
-		navMusic.Location = new Point(8, 256);
-		navMusic.Size = new Size(232, 44);
-		navMusic.Click += delegate { ShowView("music"); };
-		sidebar.Controls.Add(navMusic);
-		navProfile = new NavButton();
-		navProfile.Text = "Profile";
-		navProfile.IconKind = "favorites";
-		navProfile.Location = new Point(8, 304);
-		navProfile.Size = new Size(232, 44);
-		navProfile.Click += delegate { ShowView("profile"); };
-		sidebar.Controls.Add(navProfile);
-		Label gamesLabel = new Label();
-		gamesLabel.Text = "YOUR GAMES";
-		gamesLabel.Font = Theme.Body(7.5f, FontStyle.Bold);
-		gamesLabel.ForeColor = Theme.Muted;
-		gamesLabel.AutoSize = true;
-		gamesLabel.Location = new Point(16, 412);
-		sidebar.Controls.Add(gamesLabel);
-		sidebarGamesPanel = new FlowLayoutPanel();
-		sidebarGamesPanel.Location = new Point(8, 434);
-		sidebarGamesPanel.Size = new Size(232, 360);
-		sidebarGamesPanel.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left;
-		sidebarGamesPanel.FlowDirection = FlowDirection.TopDown;
-		sidebarGamesPanel.WrapContents = false;
-		sidebarGamesPanel.AutoScroll = true;
-		sidebarGamesPanel.BackColor = Color.Transparent;
-		sidebar.Controls.Add(sidebarGamesPanel);
+		sidebarAvatar = new AvatarPanel();
+		sidebarAvatar.Size = new Size(40, 40);
+		sidebarAvatar.Location = new Point(12, 12);
+		sidebarAvatar.ShowOnlineDot = true;
+		sidebarUserCard.Controls.Add(sidebarAvatar);
+		sidebarUserName = new Label();
+		sidebarUserName.Font = Theme.Body(10f, FontStyle.Bold);
+		sidebarUserName.ForeColor = Theme.Text;
+		sidebarUserName.AutoEllipsis = true;
+		sidebarUserName.UseMnemonic = false;
+		sidebarUserName.Location = new Point(62, 12);
+		sidebarUserName.Size = new Size(120, 20);
+		sidebarUserCard.Controls.Add(sidebarUserName);
+		sidebarUserStatus = new Label();
+		sidebarUserStatus.Text = "Online";
+		sidebarUserStatus.Font = Theme.Body(8.5f);
+		sidebarUserStatus.ForeColor = Theme.Green;
+		sidebarUserStatus.Location = new Point(62, 34);
+		sidebarUserStatus.Size = new Size(120, 16);
+		sidebarUserCard.Controls.Add(sidebarUserStatus);
+		EventHandler openProfile = delegate { ShowView("profile"); };
+		sidebarUserCard.Click += openProfile;
+		sidebarAvatar.Click += openProfile;
+		sidebarUserName.Click += openProfile;
+		sidebarUserStatus.Click += openProfile;
+		sidebar.Controls.Add(sidebarUserCard);
 		countLabel = new Label();
-		countLabel.Dock = DockStyle.Bottom;
-		countLabel.Height = 42;
-		countLabel.Text = "0 games";
-		countLabel.TextAlign = ContentAlignment.MiddleLeft;
-		countLabel.Padding = new Padding(16, 0, 0, 0);
-		countLabel.Font = Theme.Body(8.2f);
-		countLabel.ForeColor = Theme.Muted;
-		countLabel.Paint += delegate(object sender, PaintEventArgs e)
-		{
-			using Pen pen = new Pen(Theme.Alpha(Color.White, 20), 1f);
-			e.Graphics.DrawLine(pen, 0, 0, countLabel.Width, 0);
-		};
+		countLabel.Visible = false;
 		sidebar.Controls.Add(countLabel);
+		sidebar.Resize += delegate { LayoutSidebar(); };
+		LayoutSidebar();
+	}
+
+	private void LayoutSidebar()
+	{
+		if (sidebar == null) return;
+		bool compact = sidebar.Width < 120;
+		if (logoTextPanel != null) logoTextPanel.Visible = !compact;
+		foreach (Control control in sidebar.Controls)
+		{
+			if (control is NavButton)
+			{
+				control.Width = Math.Max(40, sidebar.Width - 24);
+			}
+			if (control.Tag != null && control.Tag.ToString() == "menuLabel")
+			{
+				control.Visible = !compact;
+			}
+		}
+		if (sidebarUserCard != null)
+		{
+			sidebarUserCard.Location = new Point(12, Math.Max(470, sidebar.Height - 80));
+			sidebarUserCard.Width = Math.Max(44, sidebar.Width - 24);
+			if (sidebarUserName != null) sidebarUserName.Visible = !compact;
+			if (sidebarUserStatus != null) sidebarUserStatus.Visible = !compact;
+			if (sidebarAvatar != null) sidebarAvatar.Left = compact ? Math.Max(2, (sidebarUserCard.Width - 40) / 2) : 12;
+		}
 	}
 
 	private void RebuildSidebarGames()
@@ -599,23 +821,15 @@ public partial class LauncherForm : Form
 	{
 		header = new Panel();
 		header.Dock = DockStyle.Top;
-		header.Height = 104;
+		header.Height = 78;
 		header.BackColor = Theme.Bg;
 		header.Resize += delegate
 		{
 			LayoutHeader();
 		};
-		header.Paint += delegate(object sender, PaintEventArgs e)
-		{
-			e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-			Rectangle rectangle = new Rectangle(1, 30, 42, 2);
-			using GraphicsPath path3 = Theme.Round(rectangle, 1);
-			using LinearGradientBrush brush = new LinearGradientBrush(rectangle, Theme.Pink, Theme.Cyan, 0f);
-			e.Graphics.FillPath(brush, path3);
-		};
 		titleLabel = new Label();
 		titleLabel.Text = "Library";
-		titleLabel.Font = Theme.Display(24f);
+		titleLabel.Font = Theme.Display(22f);
 		titleLabel.ForeColor = Theme.Text;
 		titleLabel.AutoSize = true;
 		titleLabel.Location = new Point(0, 0);
@@ -625,97 +839,16 @@ public partial class LauncherForm : Form
 		subtitleLabel.Font = Theme.Body(9f);
 		subtitleLabel.ForeColor = Theme.Muted;
 		subtitleLabel.AutoSize = true;
-		subtitleLabel.Location = new Point(0, 42);
+		subtitleLabel.Location = new Point(0, 40);
 		header.Controls.Add(subtitleLabel);
-		searchHost = new Panel();
-		searchHost.Location = new Point(0, 62);
-		searchHost.Size = new Size(340, 34);
-		searchHost.BackColor = Theme.Panel;
-		bool searchFocused = false;
-		searchHost.Paint += delegate(object sender, PaintEventArgs e)
-		{
-			e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-			using GraphicsPath path2 = Theme.Round(new Rectangle(0, 0, searchHost.Width - 1, searchHost.Height - 1), 17);
-			using Pen pen3 = new Pen(searchFocused ? Theme.FocusRing : Theme.Alpha(Theme.BorderStrong, 205), searchFocused ? 1.6f : 1f);
-			e.Graphics.DrawPath(pen3, path2);
-		};
-		searchHost.Resize += delegate
-		{
-			using GraphicsPath path = Theme.Round(new Rectangle(0, 0, searchHost.Width, searchHost.Height), 17);
-			searchHost.Region = new Region(path);
-		};
-		header.Controls.Add(searchHost);
-		Panel panel = new Panel();
-		panel.Location = new Point(10, 8);
-		panel.Size = new Size(18, 18);
-		panel.BackColor = Theme.Panel;
-		panel.Paint += delegate(object sender, PaintEventArgs e)
-		{
-			e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-			using Pen pen2 = new Pen(Theme.MixColor(Theme.Muted, Theme.Text, 0.25), 1.6f);
-			e.Graphics.DrawEllipse(pen2, 2, 2, 9, 9);
-			e.Graphics.DrawLine(pen2, 10, 10, 15, 15);
-		};
-		searchHost.Controls.Add(panel);
-		searchBox = new TextBox();
-		searchBox.Location = new Point(36, 8);
-		searchBox.Width = 286;
-		searchBox.Font = Theme.Body(9.2f);
-		searchBox.BackColor = Theme.Panel;
-		searchBox.ForeColor = Theme.Text;
-		searchBox.BorderStyle = BorderStyle.None;
-		searchBox.GotFocus += delegate
-		{
-			searchFocused = true;
-			searchHost.Invalidate();
-		};
-		searchBox.LostFocus += delegate
-		{
-			searchFocused = false;
-			searchHost.Invalidate();
-		};
-		searchTimer = new Timer();
-		searchTimer.Interval = 180;
-		searchTimer.Tick += delegate
-		{
-			searchTimer.Stop();
-			if (currentView == "library" || currentView == "favorites")
-			{
-				RebuildLibrary();
-			}
-		};
-		searchBox.TextChanged += delegate
-		{
-			searchText = searchBox.Text.Trim();
-			if (clearSearchButton != null)
-			{
-				clearSearchButton.Visible = searchText.Length > 0;
-			}
-			searchTimer.Stop();
-			searchTimer.Start();
-		};
-		searchHost.Controls.Add(searchBox);
-		clearSearchButton = new GlowButton();
-		clearSearchButton.Text = "×";
-		clearSearchButton.Font = Theme.Body(13f, FontStyle.Bold);
-		clearSearchButton.AccentColor = Theme.Muted;
-		clearSearchButton.Filled = false;
-		clearSearchButton.Size = new Size(28, 26);
-		clearSearchButton.Location = new Point(304, 4);
-		clearSearchButton.Visible = false;
-		clearSearchButton.AccessibleName = "Clear search";
-		clearSearchButton.Click += delegate
-		{
-			searchBox.Text = "";
-			searchBox.Focus();
-		};
-		searchHost.Controls.Add(clearSearchButton);
 		addButton = new GlowButton();
 		addButton.Text = "+  Add a Game";
-		addButton.AccentColor = Theme.Pink;
+		addButton.AccentColor = Theme.Accent;
 		addButton.Filled = true;
-		addButton.Size = new Size(140, 34);
-		addButton.Location = new Point(500, 62);
+		addButton.ExactColor = true;
+		addButton.CornerRadius = 9;
+		addButton.Size = new Size(140, 36);
+		addButton.Location = new Point(500, 14);
 		addButton.Click += delegate
 		{
 			AddGame();
@@ -723,10 +856,12 @@ public partial class LauncherForm : Form
 		header.Controls.Add(addButton);
 		scanButton = new GlowButton();
 		scanButton.Text = "⟳  Scan Games";
-		scanButton.AccentColor = Theme.Cyan;
+		scanButton.AccentColor = Theme.Accent;
 		scanButton.Filled = false;
-		scanButton.Size = new Size(128, 34);
-		scanButton.Location = new Point(360, 62);
+		scanButton.Dark = true;
+		scanButton.CornerRadius = 9;
+		scanButton.Size = new Size(138, 36);
+		scanButton.Location = new Point(360, 14);
 		scanButton.Click += delegate { ScanPcGames(); };
 		header.Controls.Add(scanButton);
 		statusLabel = new Label();
@@ -754,13 +889,13 @@ public partial class LauncherForm : Form
 			LayoutCards();
 		};
 		settingsPanel = new FlowLayoutPanel();
-		settingsPanel.Resize += delegate { CenterFlowPanel(settingsPanel); };
+		settingsPanel.Resize += delegate { LayoutSettingsPage(); };
 		settingsPanel.Dock = DockStyle.Fill;
 		settingsPanel.BackColor = Theme.Bg;
 		settingsPanel.AutoScroll = true;
 		settingsPanel.WrapContents = false;
 		settingsPanel.FlowDirection = FlowDirection.TopDown;
-		settingsPanel.Padding = new Padding(0, 10, 0, 0);
+		settingsPanel.Padding = new Padding(0, 6, 0, 0);
 		settingsPanel.Visible = false;
 		content.Controls.Add(cardsPanel);
 		content.Controls.Add(settingsPanel);
@@ -773,9 +908,13 @@ public partial class LauncherForm : Form
 		xboxPanel.Resize += delegate { CenterFlowPanel(xboxPanel); };
 		content.Controls.Add(xboxPanel);
 		BuildProfilePanel();
+		profilePanel.Resize += delegate { CenterFlowPanel(profilePanel, 760); };
 		content.Controls.Add(profilePanel);
 		BuildMusicPanel();
+		musicPanel.Resize += delegate { CenterFlowPanel(musicPanel, 760); };
 		content.Controls.Add(musicPanel);
+		BuildHomePanel();
+		content.Controls.Add(homePanel);
 		content.Controls.Add(statusLabel);
 		content.Controls.Add(header);
 		BuildSettings();
@@ -784,69 +923,57 @@ public partial class LauncherForm : Form
 
 	private void LayoutHeader()
 	{
-		if (header == null)
-		{
-			return;
-		}
+		if (header == null) return;
 		if (addButton != null)
 		{
 			addButton.Left = Math.Max(0, header.ClientSize.Width - addButton.Width);
-			addButton.Top = 62;
+			addButton.Top = 14;
 		}
 		if (scanButton != null && addButton != null)
 		{
 			scanButton.Left = Math.Max(0, addButton.Left - scanButton.Width - 10);
-			scanButton.Top = 62;
-		}
-		if (searchHost != null)
-		{
-			int available = header.ClientSize.Width - ((addButton != null && addButton.Visible) ? addButton.Width + 18 : 0);
-			searchHost.Width = Math.Max(240, Math.Min(380, available));
-			if (searchBox != null)
-			{
-				searchBox.Width = Math.Max(120, searchHost.Width - 82);
-			}
-			if (clearSearchButton != null)
-			{
-				clearSearchButton.Left = Math.Max(0, searchHost.Width - 38);
-			}
+			scanButton.Top = 14;
 		}
 		if (subtitleLabel != null)
 		{
-			subtitleLabel.MaximumSize = new Size(Math.Max(200, header.ClientSize.Width), 24);
+			subtitleLabel.MaximumSize = new Size(Math.Max(200, header.ClientSize.Width - 320), 24);
 		}
 	}
 
 	private void LayoutCards()
 	{
-		if (cardsPanel == null)
-		{
-			return;
-		}
+		if (cardsPanel == null) return;
 		int available = Math.Max(280, cardsPanel.ClientSize.Width - 4);
 		if (emptyState != null)
 		{
 			emptyState.Width = Math.Max(320, available - 8);
 		}
-		int columns = Math.Max(1, (available + 12) / 196);
-		int cardWidth = Math.Max(164, (available - (columns - 1) * 12) / columns);
+		int columns = uiSettings != null && uiSettings.GridColumns >= 3
+			? uiSettings.GridColumns
+			: Math.Max(1, (available + 14) / 230);
+		int cardWidth = Math.Max(164, (available - (columns - 1) * 14) / columns);
 		foreach (Control control in cardsPanel.Controls)
 		{
 			if (control is GameCard)
 			{
 				control.Width = cardWidth;
-				control.Height = 272;
+				control.Height = 256;
+				control.Margin = new Padding(0, 0, 14, 16);
 			}
 		}
 	}
 
 	private static void CenterFlowPanel(FlowLayoutPanel panel)
 	{
+		CenterFlowPanel(panel, 680);
+	}
+
+	private static void CenterFlowPanel(FlowLayoutPanel panel, int cardWidth)
+	{
 		if (panel == null)
 		{
 			return;
 		}
-		int cardWidth = 680;
 		int left = Math.Max(0, (panel.ClientSize.Width - cardWidth) / 2);
 		if (panel.Padding.Left != left)
 		{
@@ -856,78 +983,7 @@ public partial class LauncherForm : Form
 
 	private void BuildSettings()
 	{
-		settingsPanel.Controls.Clear();
-		try
-		{
-			HardwareInfo hw = HardwareInfo.Detect();
-			Panel pcCard = CreateSettingsCard("YOUR PC", hw.Gpu + "  ·  " + hw.VramText + " VRAM  ·  " + hw.RamText + " RAM  ·  " + hw.Cores + " cores", 96);
-			settingsPanel.Controls.Add(pcCard);
-		}
-		catch { }
-		Panel panel = CreateSettingsCard("LIBRARY FILE", "Your game list is stored locally on this PC.", 112);
-		panel.Controls[1].Height = 20;
-		Label label = new Label();
-		label.Text = LibraryFile;
-		label.Font = Theme.Body(8.2f);
-		label.ForeColor = Theme.Cyan;
-		label.BackColor = Color.Transparent;
-		label.AutoEllipsis = true;
-		label.UseMnemonic = false;
-		label.Location = new Point(18, 64);
-		label.Size = new Size(450, 20);
-		panel.Controls.Add(label);
-		GlowButton glowButton = new GlowButton();
-		glowButton.Text = "OPEN FOLDER";
-		glowButton.AccentColor = Theme.Cyan;
-		glowButton.Filled = false;
-		glowButton.Size = new Size(150, 34);
-		glowButton.Location = new Point(508, 66);
-		glowButton.Click += delegate
-		{
-			OpenDataFolder();
-		};
-		panel.Controls.Add(glowButton);
-		settingsPanel.Controls.Add(panel);
-		Panel panel2 = CreateSettingsCard("MAINTENANCE", "Clean up entries whose files have moved or been deleted.", 112);
-		panel2.Controls[1].Height = 20;
-		GlowButton glowButton2 = new GlowButton();
-		glowButton2.Text = "REMOVE MISSING";
-		glowButton2.AccentColor = Theme.Pink;
-		glowButton2.Filled = false;
-		glowButton2.Size = new Size(150, 34);
-		glowButton2.Location = new Point(338, 66);
-		glowButton2.Click += delegate
-		{
-			RemoveMissingGames();
-		};
-		panel2.Controls.Add(glowButton2);
-		GlowButton glowButton3 = new GlowButton();
-		glowButton3.Text = "CLEAR LIBRARY";
-		glowButton3.AccentColor = Theme.Red;
-		glowButton3.Filled = false;
-		glowButton3.Size = new Size(150, 34);
-		glowButton3.Location = new Point(508, 66);
-		glowButton3.Click += delegate
-		{
-			ClearLibrary();
-		};
-		panel2.Controls.Add(glowButton3);
-		settingsPanel.Controls.Add(panel2);
-		Panel panel3 = CreateSettingsCard("SHORTCUTS", "Ctrl+N  add game     Ctrl+F  search     F5  refresh     Esc  clear search", 96);
-		panel3.Controls[1].Font = Theme.Body(9f);
-		settingsPanel.Controls.Add(panel3);
-		Panel value = CreateSettingsCard("ABOUT", "SOWA 13.4 - your PC launcher for games, Xbox and music.\nDrag games in to add them. No accounts, no telemetry.", 128);
-		settingsPanel.Controls.Add(value);
-		Panel updateCard = CreateSettingsCard("UPDATES", "SOWA checks GitHub for new versions when it opens and asks before updating.", 128);
-		GlowButton updateButton = new GlowButton();
-		updateButton.Text = "CHECK FOR UPDATES";
-		updateButton.AccentColor = Theme.Pink;
-		updateButton.Filled = true;
-		updateButton.Size = new Size(190, 34);
-		updateButton.Location = new Point(24, 78);
-		updateButton.Click += delegate { Updater.CheckInBackground(this, true); };
-		updateCard.Controls.Add(updateButton);
-		settingsPanel.Controls.Add(updateCard);
+		BuildSettingsPage();
 	}
 
 	private Panel CreateSettingsCard(string heading, string body, int height)
@@ -944,21 +1000,11 @@ public partial class LauncherForm : Form
 		card.Paint += delegate(object sender, PaintEventArgs e)
 		{
 			e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-			using (GraphicsPath path2 = Theme.Round(new Rectangle(0, 0, card.Width - 1, card.Height - 1), 16))
+			using (GraphicsPath path2 = Theme.Round(new Rectangle(0, 0, card.Width - 1, card.Height - 1), 14))
 			{
 				using Pen pen = new Pen(Theme.Border, 1f);
 				e.Graphics.DrawPath(pen, path2);
 			}
-			Rectangle rectangle = new Rectangle(18, 1, Math.Max(8, card.Width - 36), 2);
-			using (GraphicsPath path3 = Theme.Round(rectangle, 1))
-			{
-				using LinearGradientBrush brush = new LinearGradientBrush(rectangle, Theme.Alpha(Theme.Pink, 145), Theme.Alpha(Theme.Cyan, 145), 0f);
-				e.Graphics.FillPath(brush, path3);
-			}
-			Rectangle rectangle2 = new Rectangle(18, 18, 3, 12);
-			using GraphicsPath path4 = Theme.Round(rectangle2, 1);
-			using LinearGradientBrush brush2 = new LinearGradientBrush(rectangle2, Theme.Pink, Theme.Cyan, LinearGradientMode.Vertical);
-			e.Graphics.FillPath(brush2, path4);
 		};
 		Label label = new Label();
 		label.Text = heading;
@@ -966,7 +1012,7 @@ public partial class LauncherForm : Form
 		label.ForeColor = Theme.Text;
 		label.BackColor = Color.Transparent;
 		label.AutoSize = true;
-		label.Location = new Point(29, 16);
+		label.Location = new Point(18, 16);
 		card.Controls.Add(label);
 		Label label2 = new Label();
 		label2.Text = body;
@@ -1890,7 +1936,9 @@ public partial class LauncherForm : Form
 
 	private void ShowView(string view)
 	{
+		if (view == "lowend") view = "library"; // Low-End page stays hidden for now
 		currentView = view;
+		if (navHome != null) navHome.Selected = view == "home";
 		navLibrary.Selected = view == "library";
 		navFavorites.Selected = view == "favorites";
 		if (navLowEnd != null) navLowEnd.Selected = false;
@@ -1899,57 +1947,50 @@ public partial class LauncherForm : Form
 		if (navXbox != null) navXbox.Selected = view == "xbox";
 		if (navMusic != null) navMusic.Selected = view == "music";
 		if (navProfile != null) navProfile.Selected = view == "profile";
-		bool flag = view == "settings";
-		bool flag2 = false; if (view == "lowend") view = "library";
-		bool flag3 = view == "xbox";
-		bool flag4 = view == "music";
-		bool flag5 = view == "store";
-		bool flag6 = view == "profile";
-		searchHost.Visible = !flag && !flag2 && !flag3 && !flag4 && !flag5 && !flag6;
-		addButton.Visible = !flag && !flag2 && !flag3 && !flag4 && !flag5 && !flag6;
-		if (scanButton != null) scanButton.Visible = addButton.Visible;
-		cardsPanel.Visible = !flag && !flag2 && !flag3 && !flag4 && !flag5 && !flag6;
-		settingsPanel.Visible = flag;
-		lowEndPanel.Visible = flag2;
-		if (xboxPanel != null) xboxPanel.Visible = flag3;
-		if (musicPanel != null) musicPanel.Visible = flag4;
-		if (storePanel != null) storePanel.Visible = flag5;
-		if (profilePanel != null) profilePanel.Visible = flag6;
-		if (flag)
+		bool isHome = view == "home";
+		bool isSettings = view == "settings";
+		bool isLibrary = view == "library" || view == "favorites";
+		if (header != null) header.Visible = !isHome && !isSettings;
+		if (addButton != null) addButton.Visible = isLibrary;
+		if (scanButton != null) scanButton.Visible = isLibrary;
+		if (homePanel != null) homePanel.Visible = isHome;
+		cardsPanel.Visible = isLibrary;
+		settingsPanel.Visible = isSettings;
+		lowEndPanel.Visible = false;
+		if (xboxPanel != null) xboxPanel.Visible = view == "xbox";
+		if (musicPanel != null) musicPanel.Visible = view == "music";
+		if (storePanel != null) storePanel.Visible = view == "store";
+		if (profilePanel != null) profilePanel.Visible = view == "profile";
+		UpdateFilterPills();
+		LayoutTopBar();
+		if (isHome)
 		{
-			titleLabel.Text = "Settings";
-			subtitleLabel.Text = "Launcher preferences and library maintenance.";
+			RebuildHome();
+		}
+		else if (isSettings)
+		{
+			BuildSettings();
 			UpdateCount();
 		}
-		else if (flag2)
-		{
-			titleLabel.Text = "Low End";
-			subtitleLabel.Text = "A tuned profile for this PC, written into the larp-amd package.";
-			RefreshLowEnd();
-			if (lowEndPanel != null)
-			{
-				lowEndPanel.AutoScrollPosition = Point.Empty;
-			}
-		}
-		else if (flag6)
+		else if (view == "profile")
 		{
 			titleLabel.Text = "Profile";
 			subtitleLabel.Text = "Your SOWA profile and linked accounts.";
 			RefreshProfile();
 		}
-		else if (flag5)
+		else if (view == "store")
 		{
 			titleLabel.Text = "Store";
 			subtitleLabel.Text = "Browse games, watch trailers and download — all inside SOWA.";
 			if (!storeLoaded) LoadStore();
 		}
-		else if (flag3)
+		else if (view == "xbox")
 		{
 			titleLabel.Text = "Xbox";
 			subtitleLabel.Text = "Game Pass PC games, Cloud Gaming and Remote Play.";
 			UpdateCount();
 		}
-		else if (flag4)
+		else if (view == "music")
 		{
 			titleLabel.Text = "Music";
 			subtitleLabel.Text = "Search YouTube free, or play songs from your Music folder.";
@@ -1979,12 +2020,14 @@ public partial class LauncherForm : Form
 				if (!base.IsDisposed)
 				{
 					RebuildLibrary();
+					if (currentView == "home") RebuildHome();
 				}
 			});
 		}
 		else
 		{
 			RebuildLibrary();
+			if (currentView == "home") RebuildHome();
 		}
 	}
 
@@ -2095,8 +2138,11 @@ public partial class LauncherForm : Form
 		if (countLabel != null)
 		{
 			int count = games.Count;
-			countLabel.Text = ((count == 1) ? "1 game" : (count + " games")) + "  ·  Ctrl+N to add";
-		RebuildSidebarGames();
+			countLabel.Text = (count == 1 ? "1 game" : count + " games");
+		}
+		if (sidebarUserStatus != null)
+		{
+			sidebarUserStatus.Text = "● Online · " + games.Count + (games.Count == 1 ? " game" : " games");
 		}
 	}
 
@@ -2542,7 +2588,7 @@ public partial class LauncherForm : Form
 			ShowView("lowend");
 			e.SuppressKeyPress = true;
 		}
-		else if (e.KeyCode == Keys.Escape && searchText.Length > 0 && (currentView == "library" || currentView == "favorites"))
+		else if (e.KeyCode == Keys.Escape && searchText.Length > 0 && (currentView == "home" || currentView == "library" || currentView == "favorites"))
 		{
 			searchBox.Text = "";
 			searchBox.Focus();
@@ -2552,6 +2598,7 @@ public partial class LauncherForm : Form
 		{
 			LoadLibrary();
 			RebuildLibrary();
+			if (currentView == "home") RebuildHome();
 			ShowToast("LIBRARY REFRESHED");
 			e.SuppressKeyPress = true;
 		}

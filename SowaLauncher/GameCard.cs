@@ -30,6 +30,10 @@ public class GameCard : Panel
 
 	private Label favoriteLabel;
 
+	private PillLabel badgeLabel;
+
+	private Label genreLabel;
+
 	private GlowButton menuButton;
 
 	private bool focused;
@@ -39,7 +43,7 @@ public class GameCard : Panel
 		owner = ownerForm;
 		game = entry;
 		base.Width = 184;
-		base.Height = 272;
+		base.Height = 256;
 		base.Margin = new Padding(0, 0, 12, 16);
 		BackColor = Theme.Card;
 		Cursor = Cursors.Hand;
@@ -54,8 +58,14 @@ public class GameCard : Panel
 		ApplyState();
 	}
 
+	private int ArtHeight
+	{
+		get { return Math.Max(90, base.Height - 96); }
+	}
+
 	private void BuildChildren()
 	{
+		int art = ArtHeight;
 		IconView iconView = new IconView();
 		iconView.Location = new Point(14, 14);
 		iconView.Size = new Size(52, 52);
@@ -63,15 +73,23 @@ public class GameCard : Panel
 		iconView.IconImage = iconImage;
 		iconView.Visible = coverImage == null;
 		base.Controls.Add(iconView);
+		badgeLabel = new PillLabel();
+		bool special = game.FilePath != null && (game.FilePath.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || game.FilePath.StartsWith("shell:", StringComparison.OrdinalIgnoreCase));
+		bool missing = !special && !File.Exists(game.FilePath);
+		badgeLabel.Text = missing ? "\u25cf Missing" : "\u25cf Installed";
+		badgeLabel.TextColor = missing ? Theme.Red : Theme.Green;
+		badgeLabel.Location = new Point(10, 10);
+		badgeLabel.FitToText(2);
+		base.Controls.Add(badgeLabel);
 		favoriteLabel = new Label();
 		Label label = favoriteLabel;
-		label.Text = (game.Favorite ? "★" : "☆");
+		label.Text = (game.Favorite ? "\u2605" : "\u2606");
 		label.Font = new Font("Segoe UI Symbol", 14f, FontStyle.Regular);
-		label.ForeColor = (game.Favorite ? Theme.Gold : Theme.Muted);
+		label.ForeColor = (game.Favorite ? Theme.Gold : Color.White);
 		label.BackColor = Color.Transparent;
 		label.TextAlign = ContentAlignment.MiddleCenter;
 		label.Size = new Size(32, 32);
-		label.Location = new Point(base.Width - 42, 8);
+		label.Location = new Point(base.Width - 42, 6);
 		label.Cursor = Cursors.Hand;
 		label.Tag = "nolaunch";
 		label.AccessibleName = game.Favorite ? "Remove favorite" : "Add favorite";
@@ -81,57 +99,60 @@ public class GameCard : Panel
 		};
 		base.Controls.Add(label);
 		titleLabel = new Label();
-		Label label2 = titleLabel;
-		label2.Text = game.Name;
-		label2.Font = Theme.Display(10f);
-		label2.ForeColor = Theme.Text;
-		label2.BackColor = Color.Transparent;
-		label2.AutoEllipsis = true;
-		label2.UseMnemonic = false;
-		label2.Location = new Point(10, 194);
-		label2.Size = new Size(base.Width - 20, 20);
-		base.Controls.Add(label2);
-		pathLabel = new Label();
-		Label label3 = pathLabel;
-		label3.Text = ShortPath(game.FilePath);
-		label3.Font = Theme.Body(8.2f);
-		label3.ForeColor = Theme.Muted;
-		label3.BackColor = Color.Transparent;
-		label3.AutoEllipsis = true;
-		label3.UseMnemonic = false;
-		label3.Location = new Point(10, 215);
-		label3.Size = new Size(base.Width - 20, 15);
-		base.Controls.Add(label3);
+		titleLabel.Text = game.Name;
+		titleLabel.Font = Theme.Display(10.5f);
+		titleLabel.ForeColor = Theme.Text;
+		titleLabel.BackColor = Color.Transparent;
+		titleLabel.AutoEllipsis = true;
+		titleLabel.UseMnemonic = false;
+		titleLabel.Location = new Point(12, art + 14);
+		titleLabel.Size = new Size(base.Width - 24, 20);
+		base.Controls.Add(titleLabel);
+		genreLabel = new Label();
+		genreLabel.Text = GenreText();
+		genreLabel.Font = Theme.Body(8.2f);
+		genreLabel.ForeColor = Theme.Muted;
+		genreLabel.BackColor = Color.Transparent;
+		genreLabel.AutoEllipsis = true;
+		genreLabel.UseMnemonic = false;
+		genreLabel.Location = new Point(12, art + 36);
+		genreLabel.Size = new Size(base.Width - 24, 15);
+		base.Controls.Add(genreLabel);
+		metaLabel = new Label();
+		metaLabel.Text = owner.PlaytimeBadgesVisible ? owner.GetMeta(game) : ShortPath(game.FilePath);
+		metaLabel.Font = Theme.Body(8.2f);
+		metaLabel.ForeColor = Theme.Muted;
+		metaLabel.BackColor = Color.Transparent;
+		metaLabel.AutoEllipsis = true;
+		metaLabel.UseMnemonic = false;
+		metaLabel.Location = new Point(12, art + 54);
+		metaLabel.Size = new Size(base.Width - 56, 15);
+		base.Controls.Add(metaLabel);
+		pathLabel = genreLabel;
 		playButton = new GlowButton();
-		playButton.Text = "▶  PLAY";
-		playButton.Font = Theme.Body(8.2f, FontStyle.Bold);
-		playButton.AccentColor = Color.White;
+		playButton.Text = "\u25b6";
+		playButton.Font = Theme.Body(10f, FontStyle.Bold);
+		playButton.AccentColor = Theme.Accent;
 		playButton.Filled = true;
-		playButton.Size = new Size(80, 28);
-		playButton.Location = new Point(10, 236);
+		playButton.ExactColor = true;
+		playButton.Size = new Size(34, 34);
+		playButton.Location = new Point(base.Width - 46, art - 17);
 		playButton.AccessibleName = "Launch " + game.Name;
 		playButton.Click += delegate
 		{
 			owner.LaunchGame(game);
 		};
 		base.Controls.Add(playButton);
-		metaLabel = new Label();
-		metaLabel.Text = owner.GetMeta(game);
-		metaLabel.Font = Theme.Body(8.2f);
-		metaLabel.ForeColor = Theme.Muted;
-		metaLabel.BackColor = Color.Transparent;
-		metaLabel.AutoEllipsis = true;
-		metaLabel.UseMnemonic = false;
-		metaLabel.Location = new Point(98, 241);
-		metaLabel.Size = new Size(base.Width - 142, 18);
-		base.Controls.Add(metaLabel);
+		playButton.BringToFront();
 		menuButton = new GlowButton();
-		menuButton.Text = "•••";
-		menuButton.Font = Theme.Body(10f, FontStyle.Bold);
+		menuButton.Text = "\u2022\u2022\u2022";
+		menuButton.Font = Theme.Body(9f, FontStyle.Bold);
 		menuButton.AccentColor = Theme.Muted;
 		menuButton.Filled = false;
-		menuButton.Size = new Size(32, 28);
-		menuButton.Location = new Point(base.Width - 42, 236);
+		menuButton.Dark = true;
+		menuButton.CornerRadius = 8;
+		menuButton.Size = new Size(34, 24);
+		menuButton.Location = new Point(base.Width - 46, art + 50);
 		menuButton.Tag = "nolaunch";
 		menuButton.AccessibleName = "More actions for " + game.Name;
 		menuButton.Click += delegate
@@ -141,6 +162,14 @@ public class GameCard : Panel
 		base.Controls.Add(menuButton);
 		AttachHover(this);
 		AttachEvents(this);
+	}
+
+	private string GenreText()
+	{
+		if (!string.IsNullOrEmpty(game.Kind)) return game.Kind + " game";
+		if (game.FilePath != null && game.FilePath.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return "Cloud gaming";
+		if (game.FilePath != null && game.FilePath.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)) return "Xbox app";
+		return "PC game";
 	}
 
 	private static string ShortPath(string path)
@@ -166,12 +195,13 @@ public class GameCard : Panel
 
 	private void LayoutChildren()
 	{
+		int art = ArtHeight;
 		if (favoriteLabel != null) favoriteLabel.Left = Math.Max(70, base.Width - 42);
-		if (titleLabel != null) titleLabel.Width = Math.Max(80, base.Width - 20);
-		if (pathLabel != null) pathLabel.Width = Math.Max(80, base.Width - 20);
-		if (menuButton != null) menuButton.Left = Math.Max(98, base.Width - 42);
-		if (metaLabel != null) metaLabel.Width = Math.Max(16, base.Width - 142);
-
+		if (titleLabel != null) { titleLabel.Top = art + 14; titleLabel.Width = Math.Max(80, base.Width - 24); }
+		if (genreLabel != null) { genreLabel.Top = art + 36; genreLabel.Width = Math.Max(80, base.Width - 24); }
+		if (metaLabel != null) { metaLabel.Top = art + 54; metaLabel.Width = Math.Max(40, base.Width - 56); }
+		if (playButton != null) { playButton.Left = Math.Max(60, base.Width - 46); playButton.Top = art - 17; }
+		if (menuButton != null) { menuButton.Left = Math.Max(60, base.Width - 46); menuButton.Top = art + 50; }
 	}
 
 	protected override void OnGotFocus(EventArgs e)
@@ -321,13 +351,14 @@ public class GameCard : Panel
 		bool special = game.FilePath != null && (game.FilePath.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || game.FilePath.StartsWith("shell:", StringComparison.OrdinalIgnoreCase));
 		if (owner.IsGameRunning(game))
 		{
-			playButton.Text = "■  STOP";
+			playButton.Text = "\u25a0";
 			playButton.AccessibleName = "Stop " + game.Name;
-			metaLabel.Text = "Running now — click STOP to close";
+			metaLabel.Text = "Running now \u2014 tap \u25a0 to stop";
+			metaLabel.ForeColor = Theme.Green;
 		}
 		else if (!special && !File.Exists(game.FilePath))
 		{
-			playButton.Text = "MISSING";
+			playButton.Text = "!";
 			playButton.AccentColor = Theme.Red;
 			playButton.Enabled = false;
 			metaLabel.Text = "File not found";
@@ -351,7 +382,7 @@ public class GameCard : Panel
 		LayoutChildren();
 		if (base.Width > 2 && base.Height > 2)
 		{
-			using (GraphicsPath path = Theme.Round(new Rectangle(0, 0, base.Width - 1, base.Height - 1), 16))
+			using (GraphicsPath path = Theme.Round(new Rectangle(0, 0, base.Width - 1, base.Height - 1), 14))
 			{
 				Region oldRegion = base.Region;
 				base.Region = new Region(path);
@@ -378,7 +409,7 @@ public class GameCard : Panel
 	{
 		base.OnPaint(e);
 		e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-		int coverHeight = 184;
+		int coverHeight = ArtHeight;
 		if (coverImage != null)
 		{
 			e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
@@ -387,7 +418,7 @@ public class GameCard : Panel
 			int dh = (int)(coverImage.Height * scale);
 			e.Graphics.DrawImage(coverImage, (base.Width - dw) / 2, (coverHeight - dh) / 2, dw, dh);
 			using (Pen outline = new Pen(Theme.Alpha(Color.White, 26), 1f)) { e.Graphics.DrawRectangle(outline, 0, 0, base.Width - 1, coverHeight - 1); }
-			using (GraphicsPath path = Theme.Round(new Rectangle(0, 0, base.Width - 1, base.Height - 1), 16))
+			using (GraphicsPath path = Theme.Round(new Rectangle(0, 0, base.Width - 1, base.Height - 1), 14))
 			using (Pen pen = new Pen(focused ? Theme.FocusRing : (hover ? Theme.Alpha(Theme.Cyan, 220) : Theme.Border), focused ? 2f : 1f))
 			{
 				e.Graphics.DrawPath(pen, path);
@@ -416,7 +447,7 @@ public class GameCard : Panel
 				TextRenderer.DrawText(e.Graphics, name, font, new Rectangle(14, coverHeight - 62, base.Width - 28, 52), Color.White, TextFormatFlags.Left | TextFormatFlags.Bottom | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 			}
 		}
-		using (GraphicsPath path = Theme.Round(new Rectangle(0, 0, base.Width - 1, base.Height - 1), 16))
+		using (GraphicsPath path = Theme.Round(new Rectangle(0, 0, base.Width - 1, base.Height - 1), 14))
 		{
 			using Pen pen = new Pen(focused ? Theme.FocusRing : (hover ? Theme.Alpha(Theme.Cyan, 220) : Theme.Border), focused ? 2f : 1f);
 			e.Graphics.DrawPath(pen, path);

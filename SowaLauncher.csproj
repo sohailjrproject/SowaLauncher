@@ -15,9 +15,9 @@
   <PropertyGroup>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>13.4.0</Version>
-    <FileVersion>13.4.0.0</FileVersion>
-    <AssemblyVersion>13.4.0.0</AssemblyVersion>
+    <Version>14.0.0</Version>
+    <FileVersion>14.0.0.0</FileVersion>
+    <AssemblyVersion>14.0.0.0</AssemblyVersion>
     <RootNamespace />
   </PropertyGroup>
   <ItemGroup>

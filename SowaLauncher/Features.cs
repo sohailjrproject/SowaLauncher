@@ -144,6 +144,7 @@ public partial class LauncherForm
 				Directory.CreateDirectory(DataDir);
 				File.WriteAllText(Path.Combine(DataDir, "profile.txt"), profileNameBox.Text.Trim());
 				RefreshProfile();
+				RefreshIdentity();
 				ShowToast("PROFILE SAVED");
 			}
 			catch { }
@@ -620,6 +621,7 @@ public partial class LauncherForm
 		startBtn.Click += delegate
 		{
 			startBtn.Enabled = false;
+			SetDownloadState(name, 0, "", true);
 			string username = userBox.Text.Trim();
 			Thread thread = new Thread((ThreadStart)delegate
 			{
@@ -640,6 +642,16 @@ public partial class LauncherForm
 				status.Text = text;
 				if (percent >= 0) bar.Value = Math.Max(0, Math.Min(100, percent));
 				if (speedText != null) speed.Text = speedText;
+				});
+		}
+		catch { }
+		try
+		{
+			BeginInvoke((MethodInvoker)delegate
+			{
+				bool finished = percent >= 100
+					|| (text != null && (text.StartsWith("Done!") || text.StartsWith("Download didn't") || text.StartsWith("Download failed")));
+				SetDownloadState(null, percent, speedText, !finished);
 			});
 		}
 		catch { }
@@ -1002,28 +1014,45 @@ public partial class LauncherForm
 	private Panel BuildNotificationBell()
 	{
 		notificationBell = new Panel();
-		notificationBell.Size = new Size(34, 34);
-		notificationBell.Top = 11;
+		notificationBell.Size = new Size(36, 36);
+		notificationBell.Top = 12;
 		notificationBell.BackColor = Color.Transparent;
 		notificationBell.Cursor = Cursors.Hand;
 		notificationBell.AccessibleName = "Notifications";
 		notificationBell.Paint += delegate(object sender, PaintEventArgs e)
 		{
 			e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-			TextRenderer.DrawText(e.Graphics, "🔔", Theme.Body(14f), new Rectangle(0, 2, 34, 30), Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+			using (System.Drawing.Drawing2D.GraphicsPath path = Theme.Round(new Rectangle(0, 0, 35, 35), 10))
+			{
+				using (SolidBrush fill = new SolidBrush(Theme.Panel2)) e.Graphics.FillPath(fill, path);
+				using (Pen border = new Pen(Theme.Border, 1f)) e.Graphics.DrawPath(border, path);
+			}
+			using (Pen pen = new Pen(Theme.Text, 1.8f))
+			{
+				pen.StartCap = System.Drawing.Drawing2D.LineCap.Round;
+				pen.EndCap = System.Drawing.Drawing2D.LineCap.Round;
+				e.Graphics.DrawArc(pen, 11, 8, 14, 14, 180, 180);
+				e.Graphics.DrawLine(pen, 11, 15, 10, 23);
+				e.Graphics.DrawLine(pen, 25, 15, 26, 23);
+				e.Graphics.DrawLine(pen, 9, 23, 27, 23);
+			}
+			using (SolidBrush dot = new SolidBrush(Theme.Text))
+			{
+				e.Graphics.FillEllipse(dot, 16, 25, 4, 4);
+			}
 			if (Updater.UpdateAvailable)
 			{
-				using (SolidBrush brush = new SolidBrush(Color.FromArgb(255, 45, 72)))
-					e.Graphics.FillEllipse(brush, 21, 3, 11, 11);
+				using (SolidBrush brush = new SolidBrush(Theme.Accent))
+					e.Graphics.FillEllipse(brush, 24, 3, 10, 10);
 				using (Pen pen = new Pen(Theme.Bg, 1.5f))
-					e.Graphics.DrawEllipse(pen, 21, 3, 11, 11);
+					e.Graphics.DrawEllipse(pen, 24, 3, 10, 10);
 			}
 		};
 		notificationBell.Click += delegate { ShowNotifications(); };
 		Updater.OnUpdateAvailable = delegate
 		{
 			if (notificationBell != null) notificationBell.Invalidate();
-			ShowToast("UPDATE AVAILABLE — TAP THE BELL 🔔");
+			ShowToast("UPDATE AVAILABLE — TAP THE BELL");
 		};
 		return notificationBell;
 	}

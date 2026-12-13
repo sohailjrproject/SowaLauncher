@@ -32,6 +32,15 @@ public class GlowButton : Control
 		}
 	}
 
+	// -1 = pill (radius = height/2). Set e.g. 9 for the design's rect buttons.
+	public int CornerRadius = -1;
+
+	// Flat fill in exactly AccentColor with white text (design PLAY / pills).
+	public bool ExactColor;
+
+	// Dark raised surface with hairline border (design secondary buttons).
+	public bool Dark;
+
 	public bool Filled
 	{
 		get
@@ -60,7 +69,7 @@ public class GlowButton : Control
 		e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
 		int inset = down ? 1 : 0;
 		Rectangle rectangle = new Rectangle(inset, inset, base.Width - 1 - inset * 2, base.Height - 1 - inset * 2);
-		int num = Math.Max(6, rectangle.Height / 2);
+		int num = CornerRadius >= 0 ? Math.Min(CornerRadius, rectangle.Height / 2) : Math.Max(6, rectangle.Height / 2);
 		Color color = Theme.FocusRing;
 		Color textColor;
 		using (GraphicsPath path = Theme.Round(rectangle, num))
@@ -76,6 +85,19 @@ public class GlowButton : Control
 					e.Graphics.DrawPath(pen, path);
 				}
 				textColor = Theme.Muted;
+			}
+			else if (Dark)
+			{
+				Color fill = hover && !down ? Theme.CardHover : Theme.Panel2;
+				using (SolidBrush brushD = new SolidBrush(fill)) { e.Graphics.FillPath(brushD, path); }
+				using (Pen penD = new Pen(Theme.Border, 1f)) { e.Graphics.DrawPath(penD, path); }
+				textColor = Theme.Text;
+			}
+			else if (filled && ExactColor)
+			{
+				Color fill = down ? Theme.ScaleColor(accentColor, 0.9) : (hover ? Theme.MixColor(accentColor, Color.White, 0.1) : accentColor);
+				using (SolidBrush brushE = new SolidBrush(fill)) { e.Graphics.FillPath(brushE, path); }
+				textColor = Color.White;
 			}
 			else if (filled)
 			{
