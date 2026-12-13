@@ -2,7 +2,7 @@ using System;using System.Collections.Generic;using System.Diagnostics;using Sys
 namespace LocalChat{
 static class Program{[STAThread]static void Main(){Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);Application.Run(new MainForm());}}
 class MainForm:Form{
- RichTextBox chat;TextBox input,endpoint,project;ComboBox models;Button send,refresh;Label status;CheckBox agentMode;
+ RichTextBox chat;TextBox input,endpoint,project;ComboBox models;Button send,refresh;Label status;CheckBox agentMode;Panel guide;
  List<string[]> history=new List<string[]>();static readonly HttpClient http=new HttpClient{Timeout=TimeSpan.FromMinutes(15)};
  string settingsPath=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),"LocalChat","settings.txt");
  public MainForm(){Text="LocalChat — local coding agent";Size=new Size(1040,740);MinimumSize=new Size(760,540);StartPosition=FormStartPosition.CenterScreen;BackColor=Color.FromArgb(10,10,10);ForeColor=Color.White;Font=new Font("Segoe UI",11f);
@@ -19,7 +19,18 @@ class MainForm:Form{
   input.KeyDown+=(s,e)=>{if(e.KeyCode==Keys.Enter&&!e.Shift){e.SuppressKeyPress=true;Send();}};
   send=Btn("Run ⏎",884,600,116);send.Anchor=AnchorStyles.Bottom|AnchorStyles.Right;send.Height=56;send.BackColor=Color.FromArgb(230,120,94);send.Click+=(s,e)=>Send();
   Line("LocalChat","Local coding agent ready.\n• Pick a model (tool-capable ones work best: qwen2.5-coder, llama3.1, mistral-nemo)\n• Choose your project folder\n• Ask things like: \"explain this project\", \"fix the bug in Program.cs\", \"add a dark mode toggle\"\n• Agent mode lets it read/write files and run commands — it asks before anything that changes files or runs.\n• Commands: /clear  /models  /help");
-  Shown+=async(s,e)=>await LoadModels();
+  guide=new Panel{Location=new Point(190,150),Size=new Size(640,430),BackColor=Color.FromArgb(24,24,24),BorderStyle=BorderStyle.FixedSingle};
+  var gt=new Label{Text="Add a local model — 2 minutes",Font=new Font("Segoe UI",18f,FontStyle.Bold),ForeColor=Color.White,Location=new Point(24,18),Size=new Size(580,34)};guide.Controls.Add(gt);
+  var gb=new Label{Text="LocalChat runs AI models on YOUR PC. Here's how to put one in:\n\n1. Install Ollama (free) from ollama.com — or LM Studio.\n\n2. Open Terminal / PowerShell and download a model:\n      ollama pull qwen2.5-coder      (best for coding/agent)\n      ollama pull llama3.2              (small + fast chat)\n\n3. Make sure Ollama is running (it usually starts by itself;\n    if not, run:  ollama serve)\n\n4. Come back here and tap \u201cTest connection\u201d below.\n    Your models will appear in the dropdown at the top.\n\nLM Studio instead? Start its local server and change the\naddress at the top to http://localhost:1234",Font=new Font("Consolas",11f),ForeColor=Color.FromArgb(220,220,220),Location=new Point(24,62),Size=new Size(592,280)};guide.Controls.Add(gb);
+  var copyBtn=new Button{Text="Copy: ollama pull qwen2.5-coder",Location=new Point(24,352),Size=new Size(280,40),BackColor=Color.FromArgb(38,38,38),ForeColor=Color.White,FlatStyle=FlatStyle.Flat,Font=new Font("Segoe UI",11f,FontStyle.Bold)};copyBtn.FlatAppearance.BorderSize=0;
+  copyBtn.Click+=(s2,e2)=>{Clipboard.SetText("ollama pull qwen2.5-coder");copyBtn.Text="Copied \u2713 paste in terminal";};guide.Controls.Add(copyBtn);
+  var testBtn=new Button{Text="Test connection",Location=new Point(316,352),Size=new Size(160,40),BackColor=Color.FromArgb(230,120,94),ForeColor=Color.White,FlatStyle=FlatStyle.Flat,Font=new Font("Segoe UI",11f,FontStyle.Bold)};testBtn.FlatAppearance.BorderSize=0;
+  testBtn.Click+=async(s2,e2)=>{await LoadModels();if(models.Items.Count>0)guide.Visible=false;else MessageBox.Show(this,"No model found yet at "+Base+"\n\nCheck: Ollama installed? Model downloaded (ollama pull ...)? Ollama running?","LocalChat setup");};guide.Controls.Add(testBtn);
+  var closeBtn=new Button{Text="Close",Location=new Point(488,352),Size=new Size(110,40),BackColor=Color.FromArgb(38,38,38),ForeColor=Color.White,FlatStyle=FlatStyle.Flat,Font=new Font("Segoe UI",11f,FontStyle.Bold)};closeBtn.FlatAppearance.BorderSize=0;
+  closeBtn.Click+=(s2,e2)=>guide.Visible=false;guide.Controls.Add(closeBtn);
+  Controls.Add(guide);guide.BringToFront();
+  var helpBtn=Btn("? Setup",846,82,90);helpBtn.Click+=(s,e)=>{guide.Visible=true;guide.BringToFront();};
+  Shown+=async(s,e)=>{await LoadModels();guide.Visible=models.Items.Count==0;if(guide.Visible)guide.BringToFront();};
  }
  Button Btn(string t,int x,int y,int w){var b=new Button{Text=t,Location=new Point(x,y),Size=new Size(w,34),BackColor=Color.FromArgb(38,38,38),ForeColor=Color.White,FlatStyle=FlatStyle.Flat,Font=new Font("Segoe UI",11f,FontStyle.Bold)};b.FlatAppearance.BorderSize=0;Controls.Add(b);return b;}
  string LoadSetting(int i,string def){try{if(File.Exists(settingsPath)){var l=File.ReadAllLines(settingsPath);if(l.Length>i&&l[i].Trim().Length>0)return l[i].Trim();}}catch{}return def;}
