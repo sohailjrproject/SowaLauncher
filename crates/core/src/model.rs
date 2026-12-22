@@ -13,10 +13,66 @@ pub enum Kind {
     SpeedPad,
     Checkpoint,
     MegaBounce,
+    Enemy,
+    Button,
+    Door,
+    Spinner,
+    Sign,
+    Teleporter,
+    Npc,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize, Default)]
+pub enum Shape {
+    #[default]
+    Block,
+    Wedge,
+    Sphere,
+    Cylinder,
+}
+impl Shape {
+    pub const ALL: [Shape; 4] = [Shape::Block, Shape::Wedge, Shape::Sphere, Shape::Cylinder];
+    pub fn label(self) -> &'static str {
+        match self {
+            Shape::Block => "Block",
+            Shape::Wedge => "Wedge",
+            Shape::Sphere => "Sphere",
+            Shape::Cylinder => "Cylinder",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize, Default)]
+pub enum Material {
+    #[default]
+    Plastic,
+    Wood,
+    Metal,
+    Glass,
+    Neon,
+    Grass,
+    Stone,
+}
+impl Material {
+    pub const ALL: [Material; 7] = [
+        Material::Plastic, Material::Wood, Material::Metal, Material::Glass,
+        Material::Neon, Material::Grass, Material::Stone,
+    ];
+    pub fn label(self) -> &'static str {
+        match self {
+            Material::Plastic => "Plastic",
+            Material::Wood => "Wood",
+            Material::Metal => "Metal",
+            Material::Glass => "Glass",
+            Material::Neon => "Neon",
+            Material::Grass => "Grass",
+            Material::Stone => "Stone",
+        }
+    }
 }
 
 impl Kind {
-    pub const ALL: [Kind; 10] = [
+    pub const ALL: [Kind; 17] = [
         Kind::Normal,
         Kind::Bounce,
         Kind::Coin,
@@ -27,6 +83,13 @@ impl Kind {
         Kind::SpeedPad,
         Kind::Checkpoint,
         Kind::MegaBounce,
+        Kind::Enemy,
+        Kind::Button,
+        Kind::Door,
+        Kind::Spinner,
+        Kind::Sign,
+        Kind::Teleporter,
+        Kind::Npc,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -40,12 +103,19 @@ impl Kind {
             Kind::SpeedPad => "Speed Pad",
             Kind::Checkpoint => "Checkpoint",
             Kind::MegaBounce => "Mega Bounce",
+            Kind::Enemy => "Enemy",
+            Kind::Button => "Button",
+            Kind::Door => "Door",
+            Kind::Spinner => "Spinner",
+            Kind::Sign => "Text Sign",
+            Kind::Teleporter => "Teleporter",
+            Kind::Npc => "NPC",
         }
     }
     /// Solid kinds collide. Coins/goal/spawn/speed pads/checkpoints are
     /// flush triggers you run over, not walls you bump into.
     pub fn solid(self) -> bool {
-        matches!(self, Kind::Normal | Kind::Bounce | Kind::Kill | Kind::Moving | Kind::MegaBounce)
+        matches!(self, Kind::Normal | Kind::Bounce | Kind::Kill | Kind::Moving | Kind::MegaBounce | Kind::Door | Kind::Sign)
     }
     pub fn default_color(self) -> [u8; 3] {
         match self {
@@ -59,6 +129,13 @@ impl Kind {
             Kind::SpeedPad => [56, 189, 248],
             Kind::Checkpoint => [34, 197, 94],
             Kind::MegaBounce => [217, 70, 239],
+            Kind::Enemy => [220, 38, 38],
+            Kind::Button => [250, 204, 21],
+            Kind::Door => [146, 98, 57],
+            Kind::Spinner => [239, 68, 68],
+            Kind::Sign => [180, 130, 80],
+            Kind::Teleporter => [168, 85, 247],
+            Kind::Npc => [74, 222, 128],
         }
     }
     pub fn default_size(self) -> [f32; 3] {
@@ -70,6 +147,13 @@ impl Kind {
             Kind::SpeedPad => [4.0, 0.4, 4.0],
             Kind::Checkpoint => [4.0, 0.5, 4.0],
             Kind::MegaBounce => [3.0, 0.6, 3.0],
+            Kind::Enemy => [1.6, 2.0, 1.6],
+            Kind::Button => [2.0, 0.4, 2.0],
+            Kind::Door => [4.0, 6.0, 0.8],
+            Kind::Spinner => [8.0, 0.6, 1.0],
+            Kind::Sign => [3.0, 2.4, 0.4],
+            Kind::Teleporter => [3.0, 0.4, 3.0],
+            Kind::Npc => [1.6, 2.2, 1.6],
             Kind::Moving => [4.0, 0.8, 4.0],
             _ => [2.0, 2.0, 2.0],
         }
@@ -114,6 +198,28 @@ pub struct Block {
     pub range: f32,
     #[serde(default = "default_speed")]
     pub speed: f32,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub shape: Shape,
+    #[serde(default)]
+    pub material: Material,
+    #[serde(default)]
+    pub transparency: f32,
+    #[serde(default = "default_true")]
+    pub collide: bool,
+    #[serde(default = "default_true")]
+    pub anchored: bool,
+    /// Y rotation in degrees (45/90 steps in Studios).
+    #[serde(default)]
+    pub rotation: f32,
+    /// Sign/NPC text, or button->door link name.
+    #[serde(default)]
+    pub text: String,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 fn default_axis() -> Axis {
@@ -136,6 +242,18 @@ impl Block {
             axis: Axis::X,
             range: 5.0,
             speed: 0.8,
+            name: kind.label().to_string(),
+            shape: Shape::Block,
+            material: Material::Plastic,
+            transparency: 0.0,
+            collide: true,
+            anchored: true,
+            rotation: 0.0,
+            text: match kind {
+                Kind::Sign => "Hello!".to_string(),
+                Kind::Npc => "Hi! Welcome to my game!".to_string(),
+                _ => String::new(),
+            },
         }
     }
     /// Center at time t (moving platforms oscillate).
@@ -177,6 +295,20 @@ pub struct Place {
     #[serde(default)]
     pub author: String,
     pub blocks: Vec<Block>,
+    #[serde(default = "default_sky")]
+    pub sky: [u8; 3],
+    #[serde(default)]
+    pub fog: bool,
+    /// 0 = midnight, 0.5 = noon, 1 = midnight.
+    #[serde(default = "default_time")]
+    pub time_of_day: f32,
+}
+
+fn default_sky() -> [u8; 3] {
+    [135, 206, 250]
+}
+fn default_time() -> f32 {
+    0.5
 }
 
 impl Place {
@@ -186,6 +318,9 @@ impl Place {
             description: String::new(),
             author: String::new(),
             blocks: Vec::new(),
+            sky: default_sky(),
+            fog: false,
+            time_of_day: 0.5,
         }
     }
     pub fn spawn_pos(&self) -> [f32; 3] {
@@ -322,6 +457,34 @@ mod tests {
         let p = Place::from_json(json).unwrap();
         assert_eq!(p.blocks.len(), 2);
         assert_eq!(p.coin_total(), 1);
+    }
+
+    #[test]
+    fn new_fields_round_trip() {
+        let mut p = Place::new("V3");
+        p.sky = [10, 20, 30];
+        p.fog = true;
+        p.time_of_day = 0.75;
+        let mut blk = Block::new(Kind::Sign, [1.0, 2.0, 3.0]);
+        blk.name = "Welcome Sign".into();
+        blk.shape = Shape::Wedge;
+        blk.material = Material::Neon;
+        blk.transparency = 0.4;
+        blk.collide = false;
+        blk.anchored = false;
+        blk.rotation = 90.0;
+        blk.text = "You made it!".into();
+        p.blocks.push(blk);
+        p.blocks.push(Block::new(Kind::Enemy, [5.0, 1.0, 0.0]));
+        let back = Place::from_json(&p.to_json()).unwrap();
+        assert_eq!(back.sky, [10, 20, 30]);
+        assert!(back.fog);
+        assert_eq!(back.blocks[0].name, "Welcome Sign");
+        assert_eq!(back.blocks[0].shape, Shape::Wedge);
+        assert_eq!(back.blocks[0].material, Material::Neon);
+        assert!(!back.blocks[0].collide);
+        assert_eq!(back.blocks[0].text, "You made it!");
+        assert_eq!(back.blocks[1].kind, Kind::Enemy);
     }
 
     #[test]

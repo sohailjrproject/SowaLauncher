@@ -1,5 +1,5 @@
 use crate::avatar::{Avatar, HatStyle};
-use crate::model::{Kind, Place};
+use crate::model::{Kind, Material, Place, Shape};
 use crate::physics::PlayerState;
 use macroquad::prelude::*;
 
@@ -16,9 +16,68 @@ fn shade(c: [u8; 3], f: f32) -> Color {
     )
 }
 
+pub fn material_color(b: &crate::model::Block) -> ([u8; 3], f32) {
+    let mut c = b.color;
+    let mut alpha = 1.0 - b.transparency.clamp(0.0, 0.95);
+    match b.material {
+        Material::Plastic => {}
+        Material::Wood => c = [(c[0] as f32 * 0.75 + 60.0) as u8, (c[1] as f32 * 0.6 + 35.0) as u8, (c[2] as f32 * 0.45 + 18.0) as u8],
+        Material::Metal => {
+            let g = ((c[0] as u16 + c[1] as u16 + c[2] as u16) / 3) as u8;
+            c = [g.saturating_add(40), g.saturating_add(45), g.saturating_add(55)];
+        }
+        Material::Glass => alpha = alpha.min(0.35),
+        Material::Neon => c = [c[0].saturating_add(70), c[1].saturating_add(70), c[2].saturating_add(70)],
+        Material::Grass => c = [(c[0] as f32 * 0.55) as u8, c[1].max(150), (c[2] as f32 * 0.55) as u8],
+        Material::Stone => {
+            let g = ((c[0] as u16 + c[1] as u16 + c[2] as u16) / 3) as u8;
+            c = [g, g, g.saturating_add(6)];
+        }
+    }
+    (c, alpha)
+}
+
+fn wedge(center: Vec3, size: Vec3, color: [u8; 3], rotation_deg: f32) {
+    // Ramp rising toward -Z, rotated around Y in 90-degree steps.
+    let h = size / 2.0;
+    let rot = |v: Vec3| -> Vec3 {
+        let a = rotation_deg.to_radians();
+        let (s, c) = (a.sin(), a.cos());
+        center + vec3(v.x * c + v.z * s, v.y, -v.x * s + v.z * c)
+    };
+    let a = rot(vec3(-h.x, -h.y, h.z));
+    let b = rot(vec3(h.x, -h.y, h.z));
+    let c2 = rot(vec3(h.x, -h.y, -h.z));
+    let d = rot(vec3(-h.x, -h.y, -h.z));
+    let e = rot(vec3(h.x, h.y, -h.z));
+    let f = rot(vec3(-h.x, h.y, -h.z));
+    let faces: [([Vec3; 4], f32); 5] = [
+        ([a, b, e, f], 1.05),       // slope
+        ([d, c2, e, f], 0.8),       // back
+        ([a, d, c2, b], 0.55),      // bottom
+        ([a, f, d, d], 0.7),        // left triangle (degenerate quad)
+        ([b, c2, e, e], 0.85),      // right triangle
+    ];
+    let mut vertices = Vec::new();
+    let mut indices = Vec::new();
+    for (v, f) in faces {
+        let col = shade(color, f);
+        let base = vertices.len() as u16;
+        for p in v {
+            vertices.push(Vertex::new(p.x, p.y, p.z, 0.0, 0.0, col));
+        }
+        indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+    }
+    draw_mesh(&Mesh { vertices, indices, texture: None });
+}
+
 /// Draw a box with simple face shading (top bright, sides darker) so the
 /// world reads as 3D without real lighting.
 fn shaded_box(center: Vec3, size: Vec3, color: [u8; 3]) {
+    shaded_box_a(center, size, color, 1.0);
+}
+
+fn shaded_box_a(center: Vec3, size: Vec3, color: [u8; 3], alpha: f32) {
     let h = size / 2.0;
     let (x0, x1) = (center.x - h.x, center.x + h.x);
     let (y0, y1) = (center.y - h.y, center.y + h.y);
@@ -40,7 +99,8 @@ fn shaded_box(center: Vec3, size: Vec3, color: [u8; 3]) {
     let mut vertices = Vec::with_capacity(24);
     let mut indices = Vec::with_capacity(36);
     for (v, f) in faces {
-        let c = shade(color, f);
+        let mut c = shade(color, f);
+        c.a = alpha;
         let base = vertices.len() as u16;
         for p in v {
             vertices.push(Vertex::new(p.x, p.y, p.z, 0.0, 0.0, c));
@@ -238,8 +298,67 @@ pub fn draw_place(place: &Place, t: f32, collected: Option<&[bool]>, selected: O
                     );
                 }
             }
+            Kind::Enemy => {
+                if collected.is_none() {
+                    draw_enemy(center, b.color, t);
+                }
+            }
+            Kind::Npc => {
+                draw_npc(center, b.color, t + i as f32);
+            }
+            Kind::Button => {
+                draw_cylinder(vec3(center.x, center.y - b.size[1] / 2.0, center.z), b.size[0] / 2.0, b.size[0] / 2.0, b.size[1], None, col(b.color));
+                draw_cylinder_wires(vec3(center.x, center.y - b.size[1] / 2.0, center.z), b.size[0] / 2.0, b.size[0] / 2.0, b.size[1], None, shade(b.color, 0.6));
+            }
+            Kind::Door => {
+                if collected.is_none() {
+                    let (mc, al) = material_color(b);
+                    shaded_box_a(center, size, mc, al);
+                    draw_cube_wires(center, size, shade(mc, 0.55));
+                    draw_sphere(vec3(center.x + b.size[0] / 2.0 - 0.5, center.y, center.z + b.size[2] / 2.0 + 0.15), 0.22, None, Color::from_rgba(250, 204, 21, 255));
+                }
+            }
+            Kind::Spinner => {
+                if collected.is_none() {
+                    draw_spinner(center, b, t);
+                }
+            }
+            Kind::Sign => {
+                shaded_box(vec3(center.x, center.y - b.size[1] / 2.0 + 0.5, center.z), vec3(0.35, 1.6, 0.35), [120, 85, 50]);
+                let (mc, al) = material_color(b);
+                shaded_box_a(vec3(center.x, center.y + 0.4, center.z), vec3(b.size[0], b.size[1] * 0.65, 0.25), mc, al);
+                draw_cube_wires(vec3(center.x, center.y + 0.4, center.z), vec3(b.size[0], b.size[1] * 0.65, 0.25), shade(mc, 0.6));
+            }
+            Kind::Teleporter => {
+                let pulse = 0.85 + (t * 4.0).sin() * 0.15;
+                draw_cylinder(vec3(center.x, center.y - b.size[1] / 2.0, center.z), b.size[0] / 2.0 * pulse, b.size[0] / 2.0 * pulse, b.size[1], None, col(b.color));
+                draw_cylinder_wires(vec3(center.x, center.y - b.size[1] / 2.0, center.z), b.size[0] / 2.0, b.size[0] / 2.0, b.size[1] + 0.6, None, shade(b.color, 1.25));
+            }
             Kind::Normal => {
-                shaded_box(center, size, b.color);
+                let (mc, al) = material_color(b);
+                match b.shape {
+                    Shape::Block => shaded_box_a(center, size, mc, al),
+                    Shape::Wedge => wedge(center, size, mc, b.rotation),
+                    Shape::Sphere => {
+                        let mut c = col(mc);
+                        c.a = al;
+                        draw_sphere(center, size.x / 2.0, None, c);
+                    }
+                    Shape::Cylinder => {
+                        let mut c = col(mc);
+                        c.a = al;
+                        draw_cylinder(vec3(center.x, center.y - size.y / 2.0, center.z), size.x / 2.0, size.x / 2.0, size.y, None, c);
+                    }
+                }
+                if b.material == Material::Neon {
+                    draw_cube_wires(center, size + vec3(0.12, 0.12, 0.12), shade(mc, 1.3));
+                }
+                if b.material == Material::Wood {
+                    for k in 1..3 {
+                        let y = center.y - size.y / 2.0 + size.y * k as f32 / 3.0;
+                        draw_line_3d(vec3(center.x - size.x / 2.0, y, center.z + size.z / 2.0 + 0.02), vec3(center.x + size.x / 2.0, y, center.z + size.z / 2.0 + 0.02), shade(mc, 0.6));
+                    }
+                }
             }
         }
         if selected == Some(i) {
@@ -250,6 +369,89 @@ pub fn draw_place(place: &Place, t: f32, collected: Option<&[bool]>, selected: O
             );
         }
     }
+}
+
+pub fn draw_enemy(center: Vec3, color: [u8; 3], t: f32) {
+    let bob = (t * 6.0).sin().abs() * 0.18;
+    shaded_box(center + vec3(0.0, bob, 0.0), vec3(1.5, 1.7, 1.2), color);
+    for side in [-1.0f32, 1.0] {
+        shaded_box(center + vec3(0.32 * side, 0.35 + bob, 0.62), vec3(0.24, 0.3, 0.08), [255, 255, 255]);
+        shaded_box(center + vec3(0.32 * side, 0.35 + bob, 0.67), vec3(0.11, 0.15, 0.05), [20, 20, 25]);
+        // horns
+        shaded_box(center + vec3(0.55 * side, 1.05 + bob, 0.0), vec3(0.22, 0.5, 0.22), [60, 30, 30]);
+    }
+    shaded_box(center + vec3(0.0, -0.25 + bob, 0.62), vec3(0.7, 0.14, 0.08), [60, 10, 10]);
+}
+
+pub fn draw_npc(center: Vec3, color: [u8; 3], t: f32) {
+    let bob = (t * 2.0).sin() * 0.06;
+    let feet = center.y - 1.1 + bob;
+    shaded_box(vec3(center.x - 0.25, feet + 0.45, center.z), vec3(0.42, 0.9, 0.42), [60, 70, 120]);
+    shaded_box(vec3(center.x + 0.25, feet + 0.45, center.z), vec3(0.42, 0.9, 0.42), [60, 70, 120]);
+    shaded_box(vec3(center.x, feet + 1.35, center.z), vec3(0.95, 0.95, 0.5), color);
+    shaded_box(vec3(center.x, feet + 2.2, center.z), vec3(0.78, 0.72, 0.72), [245, 205, 150]);
+    for side in [-1.0f32, 1.0] {
+        shaded_box(vec3(center.x + 0.17 * side, feet + 2.28, center.z + 0.37), vec3(0.11, 0.16, 0.05), [25, 25, 35]);
+    }
+    // speech bubble dot
+    draw_sphere(vec3(center.x + 0.75, feet + 2.75 + bob, center.z), 0.2, None, WHITE);
+}
+
+pub fn draw_spinner(center: Vec3, b: &crate::model::Block, t: f32) {
+    draw_cylinder(vec3(center.x, center.y - 1.2, center.z), 0.45, 0.45, 2.4, None, Color::from_rgba(90, 95, 110, 255));
+    let ang = t * 1.6;
+    let dir = vec3(ang.cos(), 0.0, ang.sin());
+    let half = b.size[0] / 2.0;
+    // bar as segments along dir
+    let segs = 8;
+    for k in 0..segs {
+        let f = -half + (k as f32 + 0.5) * (b.size[0] / segs as f32);
+        let c = if k % 2 == 0 { b.color } else { [245, 245, 245] };
+        shaded_box(center + dir * f, vec3(b.size[0] / segs as f32, b.size[1], 0.9), c);
+    }
+}
+
+/// Play-mode dynamic objects: live enemies, open/closed doors, spinners.
+pub fn draw_dynamic(place: &Place, p: &PlayerState, t: f32) {
+    for (i, b) in place.blocks.iter().enumerate() {
+        match b.kind {
+            Kind::Enemy => {
+                if let Some(Some(e)) = p.enemies.get(i) {
+                    draw_enemy(vec3(e[0], e[1], e[2]), b.color, t);
+                }
+            }
+            Kind::Door => {
+                if !p.opened.get(i).copied().unwrap_or(false) {
+                    let center = vec3(b.pos[0], b.pos[1], b.pos[2]);
+                    let size = vec3(b.size[0], b.size[1], b.size[2]);
+                    let (mc, al) = material_color(b);
+                    shaded_box_a(center, size, mc, al);
+                    draw_cube_wires(center, size, shade(mc, 0.55));
+                }
+            }
+            Kind::Spinner => draw_spinner(vec3(b.pos[0], b.pos[1], b.pos[2]), b, t),
+            _ => {}
+        }
+    }
+}
+
+/// Sky color for a place: base sky tinted by time of day, fog lightens it.
+pub fn sky_color(place: &Place) -> Color {
+    let day = (place.time_of_day * std::f32::consts::TAU).sin().clamp(-1.0, 1.0) * 0.5 + 0.5;
+    let f = 0.18 + day * 0.82;
+    let mut c = [
+        (place.sky[0] as f32 * f) as u8,
+        (place.sky[1] as f32 * f) as u8,
+        (place.sky[2] as f32 * f).min(255.0) as u8,
+    ];
+    if place.fog {
+        c = [
+            ((c[0] as u16 + 200) / 2) as u8,
+            ((c[1] as u16 + 210) / 2) as u8,
+            ((c[2] as u16 + 220) / 2) as u8,
+        ];
+    }
+    col(c)
 }
 
 pub fn draw_grid(half: i32) {

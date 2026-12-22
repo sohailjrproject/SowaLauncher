@@ -26,6 +26,13 @@ pub struct PlayerState {
     pub checkpoint: Option<[f32; 3]>,
     /// Seconds of speed-pad boost remaining.
     pub boost_timer: f32,
+    /// Doors opened by buttons (per block index).
+    pub opened: Vec<bool>,
+    /// Live enemy positions (per block index, None for non-enemies).
+    pub enemies: Vec<Option<[f32; 3]>>,
+    pub teleport_cooldown: f32,
+    /// Sign/NPC text currently shown to the player.
+    pub message: Option<String>,
 }
 
 impl PlayerState {
@@ -41,6 +48,20 @@ impl PlayerState {
             deaths: 0,
             checkpoint: None,
             boost_timer: 0.0,
+            opened: vec![false; place.blocks.len()],
+            enemies: place
+                .blocks
+                .iter()
+                .map(|b| {
+                    if b.kind == Kind::Enemy {
+                        Some(b.pos)
+                    } else {
+                        None
+                    }
+                })
+                .collect(),
+            teleport_cooldown: 0.0,
+            message: None,
         }
     }
     pub fn respawn(&mut self, place: &Place) {
@@ -60,6 +81,8 @@ pub struct StepEvents {
     pub jumped: bool,
     pub checkpoint: bool,
     pub speed_pad: bool,
+    pub button: bool,
+    pub teleported: bool,
 }
 
 fn overlaps(pos: [f32; 3], b: &Block, t: f32) -> bool {
@@ -93,6 +116,30 @@ pub fn step_player(
     let mut ev = StepEvents::default();
     if p.collected.len() != place.blocks.len() {
         p.collected = vec![false; place.blocks.len()];
+        p.opened = vec![false; place.blocks.len()];
+        p.enemies = place
+            .blocks
+            .iter()
+            .map(|b| if b.kind == Kind::Enemy { Some(b.pos) } else { None })
+            .collect();
+    }
+    p.teleport_cooldown = (p.teleport_cooldown - dt).max(0.0);
+    p.message = None;
+    // Enemies chase the player (horizontal, simple and predictable).
+    for (i, b) in place.blocks.iter().enumerate() {
+        if b.kind == Kind::Enemy {
+            if let Some(e) = p.enemies.get_mut(i).and_then(|e| e.as_mut()) {
+                let dx = p.pos[0] - e[0];
+                let dz = p.pos[2] - e[2];
+                let dist = (dx * dx + dz * dz).sqrt();
+                if dist > 0.01 && dist < 28.0 {
+                    let sp = 4.6 * dt / dist;
+                    e[0] += dx * sp;
+                    e[2] += dz * sp;
+                }
+                e[1] = b.pos[1];
+            }
+        }
     }
 
     // Carry by moving platform we are standing on.
@@ -148,8 +195,11 @@ pub fn step_player(
     p.on_ground = false;
     for axis in 0..3 {
         p.pos[axis] += p.vel[axis] * dt;
-        for b in &place.blocks {
-            if !b.kind.solid() {
+        for (bi, b) in place.blocks.iter().enumerate() {
+            if !b.kind.solid() || !b.collide {
+                continue;
+            }
+            if b.kind == Kind::Door && p.opened.get(bi).copied().unwrap_or(false) {
                 continue;
             }
             if overlaps(p.pos, b, t) {
@@ -199,7 +249,7 @@ pub fn step_player(
         // Ground stick: probe slightly below feet.
         let probe = [p.pos[0], p.pos[1] - 0.08, p.pos[2]];
         for b in &place.blocks {
-            if b.kind.solid() && b.kind != Kind::Bounce && b.kind != Kind::MegaBounce && overlaps(probe, b, t) {
+            if b.kind.solid() && b.collide && b.kind != Kind::Bounce && b.kind != Kind::MegaBounce && overlaps(probe, b, t) {
                 p.on_ground = true;
                 break;
             }
@@ -236,6 +286,72 @@ pub fn step_player(
                         ev.speed_pad = true;
                     }
                     p.boost_timer = SPEED_BOOST_SECS;
+                }
+            }
+            Kind::Enemy => {
+                if let Some(Some(e)) = p.enemies.get(i) {
+                    let dx = p.pos[0] - e[0];
+                    let dz = p.pos[2] - e[2];
+                    if dx * dx + dz * dz < 1.44 && (p.pos[1] - e[1]).abs() < 2.2 {
+                        ev.died = true;
+                    }
+                }
+            }
+            Kind::Button => {
+                if overlaps_margin(p.pos, b, t, 0.15) {
+                    // Opens doors whose name matches button text; empty = all.
+                    for (j, d) in place.blocks.iter().enumerate() {
+                        if d.kind == Kind::Door
+                            && (b.text.is_empty() || d.name == b.text)
+                            && !p.opened[j]
+                        {
+                            p.opened[j] = true;
+                            ev.button = true;
+                        }
+                    }
+                }
+            }
+            Kind::Spinner => {
+                // Rotating bar: hazard within radius at bar height.
+                let dx = p.pos[0] - b.pos[0];
+                let dz = p.pos[2] - b.pos[2];
+                let r = b.size[0] / 2.0;
+                if dx * dx + dz * dz < r * r && (p.pos[1] - b.pos[1]).abs() < 1.3 {
+                    // Only where the bar currently is (angle from time).
+                    let ang = t * 1.6;
+                    let along = (dx * ang.cos() + dz * ang.sin()).abs();
+                    let across = (-dx * ang.sin() + dz * ang.cos()).abs();
+                    if along < r && across < 0.9 {
+                        ev.died = true;
+                    }
+                }
+            }
+            Kind::Teleporter => {
+                if p.teleport_cooldown <= 0.0 && overlaps_margin(p.pos, b, t, 0.15) {
+                    // Pair: next teleporter with same text (or any other).
+                    let target = place
+                        .blocks
+                        .iter()
+                        .enumerate()
+                        .find(|(j, o)| {
+                            *j != i
+                                && o.kind == Kind::Teleporter
+                                && (b.text.is_empty() || o.text == b.text)
+                        })
+                        .map(|(_, o)| o.pos);
+                    if let Some(tp) = target {
+                        p.pos = [tp[0], tp[1] + 1.6, tp[2]];
+                        p.vel = [0.0; 3];
+                        p.teleport_cooldown = 1.5;
+                        ev.teleported = true;
+                    }
+                }
+            }
+            Kind::Sign | Kind::Npc => {
+                let dx = p.pos[0] - b.pos[0];
+                let dz = p.pos[2] - b.pos[2];
+                if dx * dx + dz * dz < 30.0 && !b.text.is_empty() {
+                    p.message = Some(b.text.clone());
                 }
             }
             Kind::Goal => {
@@ -389,6 +505,40 @@ mod tests {
             max_y = max_y.max(p.pos[1]);
         }
         assert!(max_y > 14.0, "mega bounce should launch very high, max_y {max_y}");
+    }
+
+    #[test]
+    fn enemy_chases_and_kills() {
+        let mut place = flat_place();
+        place.blocks.push(Block::new(Kind::Enemy, [8.0, 1.0, 0.0]));
+        let mut p = PlayerState::new(&place);
+        run(&mut p, &place, [0.0, 0.0], false, 3.0);
+        assert!(p.deaths >= 1, "enemy should reach and kill idle player");
+    }
+
+    #[test]
+    fn button_opens_door() {
+        let mut place = flat_place();
+        place.blocks.push(Block::new(Kind::Button, [3.0, 0.2, 0.0]));
+        let mut door = Block::new(Kind::Door, [7.0, 3.0, 0.0]);
+        door.size = [0.8, 6.0, 10.0];
+        place.blocks.push(door);
+        let mut p = PlayerState::new(&place);
+        run(&mut p, &place, [0.0, 0.0], false, 0.5);
+        run(&mut p, &place, [WALK_SPEED, 0.0], false, 2.0);
+        assert!(p.opened.iter().any(|o| *o), "door should open");
+        assert!(p.pos[0] > 8.0, "player walks through open door, x={}", p.pos[0]);
+    }
+
+    #[test]
+    fn teleporter_moves_player() {
+        let mut place = flat_place();
+        place.blocks.push(Block::new(Kind::Teleporter, [3.0, 0.2, 0.0]));
+        place.blocks.push(Block::new(Kind::Teleporter, [20.0, 0.2, 0.0]));
+        let mut p = PlayerState::new(&place);
+        run(&mut p, &place, [0.0, 0.0], false, 0.5);
+        run(&mut p, &place, [WALK_SPEED, 0.0], false, 0.8);
+        assert!(p.pos[0] > 15.0, "teleported near x=20, got {}", p.pos[0]);
     }
 
     #[test]

@@ -3,10 +3,16 @@
 
 use macroquad::prelude::*;
 use sowa_core::avatar::{load_avatar, save_avatar, Avatar, HatStyle};
+use sowa_core::friends::{load_friends, save_friends, Friends};
+use sowa_core::install;
+use sowa_core::net::{self, Client, Msg, RemotePlayer};
+use sowa_core::update::{self, ReleaseInfo};
+use std::collections::HashMap;
+use std::sync::mpsc::Receiver;
 use sowa_core::model::{load_library, Place};
 use sowa_core::physics::{step_player, PlayerState, WALK_SPEED};
 use sowa_core::places::demo_place;
-use sowa_core::render::{draw_avatar_custom, draw_place, OrbitCam};
+use sowa_core::render::{draw_avatar_custom, draw_dynamic, draw_place, sky_color, OrbitCam};
 use sowa_core::sound::Sounds;
 use sowa_core::ui;
 
@@ -23,8 +29,18 @@ enum Screen {
     Home,
     HowTo,
     Avatar,
+    Multi,
+    Friends,
     Play,
     Win,
+}
+
+struct NetGame {
+    client: Client,
+    remotes: HashMap<u32, RemotePlayer>,
+    chat: Vec<String>,
+    send_timer: f32,
+    host_info: String,
 }
 
 const SWATCHES: [[u8; 3]; 10] = [
@@ -87,6 +103,7 @@ struct Game {
     cam: OrbitCam,
     time: f32,
     play_time: f32,
+    net: Option<NetGame>,
 }
 
 impl Game {
@@ -104,6 +121,7 @@ impl Game {
             },
             time: 0.0,
             play_time: 0.0,
+            net: None,
         }
     }
     fn restart(&mut self) {
@@ -113,12 +131,73 @@ impl Game {
     }
 }
 
+/// Every session is a server session: PLAY hosts a server and joins it,
+/// so friends can always join you. Returns game + status error.
+fn host_and_play(place: Place, username: &str, avatar: Avatar) -> Result<Game, String> {
+    let gname = place.name.clone();
+    // If a server is already running on the port (previous session),
+    // joining it is fine too.
+    let _ = net::start_server(
+        &format!("0.0.0.0:{}", net::DEFAULT_PORT),
+        place.to_json(),
+        username.to_string(),
+        gname,
+    );
+    let ip = net::local_ip().unwrap_or_else(|| "127.0.0.1".into());
+    let addr = format!("{ip}:{}", net::DEFAULT_PORT);
+    let code = net::invite_code(&addr).unwrap_or_default();
+    let (client, _json, players) =
+        Client::connect(&format!("127.0.0.1:{}", net::DEFAULT_PORT), username, avatar)?;
+    let mut g = Game::new(place);
+    g.net = Some(NetGame {
+        remotes: players.into_iter().map(|p| (p.id, p)).collect(),
+        client,
+        chat: vec![format!("Server started! Friends join with code {code} or {addr}")],
+        send_timer: 0.0,
+        host_info: format!("Invite code: {code}   ({addr})"),
+    });
+    Ok(g)
+}
+
 fn fmt_time(s: f32) -> String {
     format!("{}:{:05.2}", (s / 60.0) as i32, s % 60.0)
 }
 
 #[macroquad::main(window_conf)]
 async fn main() {
+    if install::wants_uninstall() {
+        install::uninstall();
+        return;
+    }
+    // Dedicated server: Sowa.exe --server <place.sowaplace> [port]
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(i) = args.iter().position(|a| a == "--server") {
+        let path = args.get(i + 1).cloned().unwrap_or_default();
+        let port: u16 = args.get(i + 2).and_then(|s| s.parse().ok()).unwrap_or(net::DEFAULT_PORT);
+        let place = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|t| Place::from_json(&t).ok())
+            .unwrap_or_else(demo_place);
+        let name = place.name.clone();
+        match net::start_server(&format!("0.0.0.0:{port}"), place.to_json(), "Server".into(), name.clone()) {
+            Ok(bound) => {
+                println!("Sowa dedicated server: '{name}' on {bound}");
+                if let Some(ip) = net::local_ip() {
+                    println!("Friends join at {ip}:{port}  invite {}", net::invite_code(&format!("{ip}:{port}")).unwrap_or_default());
+                }
+                loop {
+                    clear_background(Color::new(0.07, 0.09, 0.17, 1.0));
+                    ui::centered(screen_width() / 2.0, 200.0, "Sowa Server", 52.0, ui::TEXT);
+                    ui::centered(screen_width() / 2.0, 260.0, &format!("'{name}' on port {port} — close this window to stop"), 22.0, ui::MUTED);
+                    next_frame().await;
+                }
+            }
+            Err(e) => {
+                eprintln!("Server failed: {e}");
+                return;
+            }
+        }
+    }
     let mut screen = Screen::Home;
     let mut games: Vec<Place> = Vec::new();
     let mut game: Option<Game> = None;
@@ -127,9 +206,45 @@ async fn main() {
     let sounds = Sounds::load().await;
     let mut avatar = load_avatar();
     let mut paused = false;
+    // Multiplayer / friends / update state
+    let mut username = std::fs::read_to_string(sowa_core::model::sowa_dir().join("username.txt"))
+        .map(|s| s.trim().to_string())
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "Player".to_string());
+    let mut join_addr = String::new();
+    let mut multi_status = String::new();
+    let mut focus_field = 0usize; // 1 username, 2 join addr, 3 friend name, 4 friend addr
+    let mut friends: Friends = load_friends();
+    let mut friend_name = String::new();
+    let mut friend_addr = String::new();
+    let mut presence: HashMap<String, Option<(String, usize, usize, String)>> = HashMap::new();
+    let mut presence_rx: Option<Receiver<(String, Option<(String, usize, usize, String)>)>> = None;
+    let mut presence_timer = 99.0f32;
+    let mut chat_input = String::new();
+    let mut chat_typing = false;
+    let mut update_rx: Option<Receiver<Option<ReleaseInfo>>> = Some(update::check_in_background());
+    let mut update_info: Option<ReleaseInfo> = None;
+    let mut update_status = String::new();
+    let mut manual_update_check = false;
+    let mut install_status = String::new();
 
     loop {
         let dt = get_frame_time().min(0.05);
+        // Poll background update check.
+        if let Some(rx) = &update_rx {
+            if let Ok(result) = rx.try_recv() {
+                update_rx = None;
+                if let Some(rel) = result {
+                    if update::update_available(&rel.tag, update::stored_tag().as_deref(), manual_update_check) {
+                        manual_update_check = false;
+                        update_info = Some(rel);
+                    } else if update::stored_tag().is_none() {
+                        update::store_tag(&rel.tag);
+                    }
+                }
+            }
+        }
         match screen {
             Screen::Home => {
                 clear_background(Color::new(0.07, 0.09, 0.17, 1.0));
@@ -146,7 +261,7 @@ async fn main() {
                 ui::centered(
                     screen_width() / 2.0,
                     142.0,
-                    "Build blocky games in Sowa Studios. Play them here.",
+                    "Every game is a server — play with friends!",
                     22.0,
                     ui::MUTED,
                 );
@@ -162,11 +277,16 @@ async fn main() {
                     19.0,
                     ui::MUTED,
                 );
-                if ui::button(cx + 120.0, 205.0, 185.0, 56.0, "PLAY", true) {
+                if ui::button(cx + 120.0, 205.0, 185.0, 56.0, "PLAY ▶", true) {
                     sounds.click();
-                    paused = false;
-                    game = Some(Game::new(demo_place()));
-                    screen = Screen::Play;
+                    match host_and_play(demo_place(), &username, avatar) {
+                        Ok(g) => {
+                            paused = false;
+                            game = Some(g);
+                            screen = Screen::Play;
+                        }
+                        Err(e) => status = e,
+                    }
                 }
                 // Avatar preview + customize entry
                 ui::panel(cx + 360.0, 175.0, 190.0, 300.0);
@@ -225,15 +345,76 @@ async fn main() {
                     y += 96.0;
                 }
                 if let Some(g) = start {
-                    paused = false;
-                    game = Some(Game::new(g));
-                    screen = Screen::Play;
+                    match host_and_play(g, &username, avatar) {
+                        Ok(g) => {
+                            paused = false;
+                            game = Some(g);
+                            screen = Screen::Play;
+                        }
+                        Err(e) => status = e,
+                    }
                 }
                 if !status.is_empty() {
                     ui::centered(cx, screen_height() - 78.0, &status, 18.0, ui::ACCENT2);
                 }
-                if ui::button(cx - 110.0, screen_height() - 62.0, 220.0, 44.0, "How to play", false) {
+                if let Some(rel) = &update_info {
+                    let label = format!("Update available {} — Update now", rel.tag);
+                    if ui::button(cx - 260.0, 148.0, 520.0, 40.0, &label, true) {
+                        update_status = "Downloading update...".into();
+                        if let Some(url) = rel.asset_url("Sowa.exe").map(|s| s.to_string()) {
+                            let tag = rel.tag.clone();
+                            std::thread::spawn(move || {
+                                if let Ok(path) = update::download_to_temp(&url, "Sowa.exe") {
+                                    if update::apply_update(&path).is_ok() {
+                                        update::store_tag(&tag);
+                                        std::process::exit(0);
+                                    }
+                                }
+                            });
+                        }
+                    }
+                }
+                if !update_status.is_empty() {
+                    ui::centered(cx, screen_height() - 112.0, &update_status, 17.0, ui::ACCENT2);
+                }
+                if !install_status.is_empty() {
+                    ui::centered(cx, screen_height() - 92.0, &install_status, 17.0, ui::ACCENT2);
+                }
+                let by = screen_height() - 62.0;
+                if ui::button(cx - 520.0, by, 190.0, 44.0, "Multiplayer", true) {
+                    sounds.click();
+                    games = load_library();
+                    screen = Screen::Multi;
+                }
+                if ui::button(cx - 320.0, by, 150.0, 44.0, "Friends", false) {
+                    sounds.click();
+                    presence_timer = 99.0;
+                    screen = Screen::Friends;
+                }
+                if ui::button(cx - 160.0, by, 170.0, 44.0, "How to play", false) {
                     screen = Screen::HowTo;
+                }
+                if ui::button(cx + 20.0, by, 210.0, 44.0, "Check for updates", false) {
+                    sounds.click();
+                    update_status = "Checking for updates...".into();
+                    manual_update_check = true;
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    std::thread::spawn(move || {
+                        let _ = tx.send(update::check_in_background().recv().ok().flatten());
+                    });
+                    update_rx = Some(rx);
+                }
+                if install::is_installed() {
+                    ui::label(cx + 250.0, by + 28.0, "Installed ✓", 19.0, ui::ACCENT2);
+                } else if ui::button(cx + 240.0, by, 230.0, 44.0, "Install on this PC", true) {
+                    sounds.click();
+                    match install::install_self("Sowa.exe", "SowaStudios.exe") {
+                        Ok(path) => {
+                            install::launch(&path);
+                            std::process::exit(0);
+                        }
+                        Err(e) => install_status = e,
+                    }
                 }
             }
             Screen::HowTo => {
@@ -260,6 +441,223 @@ async fn main() {
                 if ui::button(cx - 110.0, screen_height() - 90.0, 220.0, 50.0, "Back", true)
                     || is_key_pressed(KeyCode::Escape)
                 {
+                    screen = Screen::Home;
+                }
+            }
+            Screen::Multi => {
+                clear_background(Color::new(0.07, 0.09, 0.17, 1.0));
+                let cx = screen_width() / 2.0;
+                ui::centered(cx, 70.0, "Multiplayer", 48.0, ui::TEXT);
+                ui::centered(cx, 102.0, "Host a server or join a friend's. Same wifi = easy; internet needs port-forward TCP 7777.", 18.0, ui::MUTED);
+                ui::label(cx - 330.0, 150.0, "Your username", 20.0, ui::MUTED);
+                if ui::text_field(cx - 330.0, 160.0, 320.0, 44.0, &username.clone(), "Username", focus_field == 1) {
+                    focus_field = 1;
+                }
+                if focus_field == 1 {
+                    ui::edit_text(&mut username, 24);
+                    let _ = std::fs::create_dir_all(sowa_core::model::sowa_dir());
+                    let _ = std::fs::write(
+                        sowa_core::model::sowa_dir().join("username.txt"),
+                        &username,
+                    );
+                }
+                ui::label(cx + 10.0, 150.0, "Join: invite code or IP:port", 20.0, ui::MUTED);
+                if ui::text_field(cx + 10.0, 160.0, 320.0, 44.0, &join_addr.clone(), "SOWA-XXXXX-XXXXX", focus_field == 2) {
+                    focus_field = 2;
+                }
+                if focus_field == 2 {
+                    ui::edit_text(&mut join_addr, 40);
+                }
+                // Host options
+                ui::label(cx - 330.0, 250.0, "HOST A SERVER", 21.0, ui::ACCENT2);
+                let mut host_place: Option<Place> = None;
+                if ui::button(cx - 330.0, 262.0, 320.0, 50.0, "Host: Sky Hop Demo", true) {
+                    host_place = Some(demo_place());
+                }
+                for (i, g) in games.iter().take(4).enumerate() {
+                    if ui::button(cx - 330.0, 322.0 + i as f32 * 56.0, 320.0, 48.0, &format!("Host: {}", g.name), false) {
+                        host_place = Some(g.clone());
+                    }
+                }
+                if let Some(place) = host_place {
+                    sounds.click();
+                    let gname = place.name.clone();
+                    match net::start_server(&format!("0.0.0.0:{}", net::DEFAULT_PORT), place.to_json(), username.clone(), gname) {
+                        Ok(_) => {
+                            let ip = net::local_ip().unwrap_or_else(|| "127.0.0.1".into());
+                            let addr = format!("{ip}:{}", net::DEFAULT_PORT);
+                            let code = net::invite_code(&addr).unwrap_or_default();
+                            match Client::connect(&format!("127.0.0.1:{}", net::DEFAULT_PORT), &username, avatar) {
+                                Ok((client, _json, players)) => {
+                                    let mut g = Game::new(place);
+                                    g.net = Some(NetGame {
+                                        remotes: players.into_iter().map(|p| (p.id, p)).collect(),
+                                        client,
+                                        chat: vec![format!("Hosting! Friends join with code {code} or {addr}")],
+                                        send_timer: 0.0,
+                                        host_info: format!("Invite code: {code}   ({addr})"),
+                                    });
+                                    game = Some(g);
+                                    paused = false;
+                                    screen = Screen::Play;
+                                }
+                                Err(e) => multi_status = e,
+                            }
+                        }
+                        Err(e) => multi_status = format!("Couldn't start server (port {} busy?): {e}", net::DEFAULT_PORT),
+                    }
+                }
+                // Join
+                ui::label(cx + 10.0, 250.0, "JOIN A SERVER", 21.0, ui::ACCENT2);
+                if ui::button(cx + 10.0, 262.0, 320.0, 50.0, "Join server", true) {
+                    sounds.click();
+                    match net::resolve_address(&join_addr) {
+                        Some(addr) => match Client::connect(&addr, &username, avatar) {
+                            Ok((client, json, players)) => match Place::from_json(&json) {
+                                Ok(place) => {
+                                    let mut g = Game::new(place);
+                                    g.net = Some(NetGame {
+                                        remotes: players.into_iter().map(|p| (p.id, p)).collect(),
+                                        client,
+                                        chat: vec![format!("Joined {addr}")],
+                                        send_timer: 0.0,
+                                        host_info: format!("Connected to {addr}"),
+                                    });
+                                    game = Some(g);
+                                    paused = false;
+                                    screen = Screen::Play;
+                                }
+                                Err(e) => multi_status = format!("Bad place data: {e}"),
+                            },
+                            Err(e) => multi_status = e,
+                        },
+                        None => multi_status = "Enter an invite code (SOWA-...) or IP:port like 192.168.1.5:7777".into(),
+                    }
+                }
+                ui::label(cx + 10.0, 345.0, "Tip: host shows an invite code in chat.", 18.0, ui::MUTED);
+                ui::label(cx + 10.0, 372.0, "Coins/enemies are per-player for now;", 18.0, ui::MUTED);
+                ui::label(cx + 10.0, 399.0, "positions, avatars + chat are shared.", 18.0, ui::MUTED);
+                if !multi_status.is_empty() {
+                    ui::centered(cx, screen_height() - 110.0, &multi_status, 19.0, Color::new(1.0, 0.6, 0.5, 1.0));
+                }
+                if ui::button(cx - 110.0, screen_height() - 72.0, 220.0, 50.0, "Back", false)
+                    || is_key_pressed(KeyCode::Escape)
+                {
+                    focus_field = 0;
+                    screen = Screen::Home;
+                }
+            }
+            Screen::Friends => {
+                clear_background(Color::new(0.07, 0.09, 0.17, 1.0));
+                let cx = screen_width() / 2.0;
+                ui::centered(cx, 64.0, "Friends", 46.0, ui::TEXT);
+                ui::centered(cx, 94.0, "Add a friend by username + their invite code/address. If they're hosting, hit Join!", 18.0, ui::MUTED);
+                ui::centered(cx, 118.0, "(No central accounts yet — presence pings their server directly.)", 16.0, ui::MUTED);
+                // Presence polling every ~15s
+                presence_timer += dt;
+                if presence_timer > 15.0 && presence_rx.is_none() && !friends.list.is_empty() {
+                    presence_timer = 0.0;
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    let list = friends.list.clone();
+                    std::thread::spawn(move || {
+                        for f in list {
+                            let status = net::resolve_address(&f.address)
+                                .and_then(|a| net::query_status(&a));
+                            let _ = tx.send((f.username.clone(), status));
+                        }
+                    });
+                    presence_rx = Some(rx);
+                }
+                if let Some(rx) = &presence_rx {
+                    while let Ok((name, status)) = rx.try_recv() {
+                        presence.insert(name, status);
+                    }
+                }
+                let mut join_friend: Option<String> = None;
+                let mut remove_friend: Option<String> = None;
+                for (i, f) in friends.list.iter().take(6).enumerate() {
+                    let y = 140.0 + i as f32 * 64.0;
+                    ui::panel(cx - 380.0, y, 760.0, 56.0);
+                    ui::label(cx - 360.0, y + 36.0, &f.username, 24.0, ui::TEXT);
+                    match presence.get(&f.username) {
+                        Some(Some((game_name, count, max, _host))) => {
+                            draw_circle(cx - 170.0, y + 28.0, 8.0, Color::new(0.3, 0.95, 0.45, 1.0));
+                            ui::label(cx - 152.0, y + 36.0, &format!("Online — in {game_name} ({count}/{max})"), 19.0, ui::ACCENT2);
+                            if ui::button(cx + 180.0, y + 8.0, 110.0, 40.0, "Join", true) {
+                                join_friend = Some(f.address.clone());
+                            }
+                        }
+                        Some(None) => {
+                            draw_circle(cx - 170.0, y + 28.0, 8.0, Color::new(0.5, 0.5, 0.55, 1.0));
+                            ui::label(cx - 152.0, y + 36.0, "Offline", 19.0, ui::MUTED);
+                        }
+                        None => {
+                            ui::label(cx - 152.0, y + 36.0, "Checking...", 19.0, ui::MUTED);
+                        }
+                    }
+                    if ui::button(cx + 305.0, y + 8.0, 60.0, 40.0, "X", false) {
+                        remove_friend = Some(f.username.clone());
+                    }
+                }
+                if friends.list.is_empty() {
+                    ui::centered(cx, 200.0, "No friends yet — add one below!", 21.0, ui::MUTED);
+                }
+                if let Some(name) = remove_friend {
+                    friends.remove(&name);
+                    let _ = save_friends(&friends);
+                }
+                if let Some(addr_input) = join_friend {
+                    if let Some(addr) = net::resolve_address(&addr_input) {
+                        match Client::connect(&addr, &username, avatar) {
+                            Ok((client, json, players)) => {
+                                if let Ok(place) = Place::from_json(&json) {
+                                    let mut g = Game::new(place);
+                                    g.net = Some(NetGame {
+                                        remotes: players.into_iter().map(|p| (p.id, p)).collect(),
+                                        client,
+                                        chat: vec![format!("Joined {addr}")],
+                                        send_timer: 0.0,
+                                        host_info: format!("Connected to {addr}"),
+                                    });
+                                    game = Some(g);
+                                    paused = false;
+                                    screen = Screen::Play;
+                                }
+                            }
+                            Err(e) => multi_status = e,
+                        }
+                    }
+                }
+                // Add friend form
+                let fy = screen_height() - 190.0;
+                ui::label(cx - 380.0, fy, "Add friend", 21.0, ui::TEXT);
+                if ui::text_field(cx - 380.0, fy + 12.0, 240.0, 44.0, &friend_name.clone(), "Username", focus_field == 3) {
+                    focus_field = 3;
+                }
+                if ui::text_field(cx - 128.0, fy + 12.0, 330.0, 44.0, &friend_addr.clone(), "Invite code or IP:port", focus_field == 4) {
+                    focus_field = 4;
+                }
+                if focus_field == 3 {
+                    ui::edit_text(&mut friend_name, 24);
+                }
+                if focus_field == 4 {
+                    ui::edit_text(&mut friend_addr, 40);
+                }
+                if ui::button(cx + 214.0, fy + 12.0, 166.0, 44.0, "Add friend", true) {
+                    friends.add(&friend_name, &friend_addr);
+                    let _ = save_friends(&friends);
+                    friend_name.clear();
+                    friend_addr.clear();
+                    presence_timer = 99.0;
+                    sounds.click();
+                }
+                if !multi_status.is_empty() {
+                    ui::centered(cx, fy + 84.0, &multi_status, 18.0, Color::new(1.0, 0.6, 0.5, 1.0));
+                }
+                if ui::button(cx - 110.0, screen_height() - 66.0, 220.0, 46.0, "Back", false)
+                    || is_key_pressed(KeyCode::Escape)
+                {
+                    focus_field = 0;
                     screen = Screen::Home;
                 }
             }
@@ -322,7 +720,7 @@ async fn main() {
             Screen::Play | Screen::Win => {
                 let won = matches!(screen, Screen::Win);
                 if let Some(g) = game.as_mut() {
-                    if !won && is_key_pressed(KeyCode::Escape) {
+                    if !won && !chat_typing && is_key_pressed(KeyCode::Escape) {
                         paused = !paused;
                         sounds.click();
                     }
@@ -342,7 +740,9 @@ async fn main() {
                         let fwd = vec3(-g.cam.yaw.sin(), 0.0, -g.cam.yaw.cos());
                         let right = vec3(fwd.z * -1.0, 0.0, fwd.x).normalize_or_zero();
                         let mut wish = Vec3::ZERO;
-                        if is_key_down(KeyCode::W) {
+                        if chat_typing {
+                            // typing in chat: no movement
+                        } else if is_key_down(KeyCode::W) {
                             wish += fwd;
                         }
                         if is_key_down(KeyCode::S) {
@@ -383,21 +783,139 @@ async fn main() {
                         if ev.died {
                             sounds.death();
                         }
+                        if ev.button || ev.teleported {
+                            sounds.checkpoint();
+                        }
                         if ev.won {
                             sounds.win();
                             screen = Screen::Win;
                         }
-                        if is_key_pressed(KeyCode::R) {
+                        if is_key_pressed(KeyCode::R) && !chat_typing {
                             g.restart();
+                        }
+                        // --- multiplayer sync ---
+                        if let Some(ng) = g.net.as_mut() {
+                            ng.send_timer += dt;
+                            if ng.send_timer >= 0.05 {
+                                ng.send_timer = 0.0;
+                                ng.client.send(&Msg::State {
+                                    pos: g.player.pos,
+                                    yaw: g.player.facing,
+                                    walk_phase: g.player.walk_phase,
+                                    on_ground: g.player.on_ground,
+                                });
+                            }
+                            while let Ok(msg) = ng.client.incoming.try_recv() {
+                                match msg {
+                                    Msg::Snapshot { players } => {
+                                        for rp in players {
+                                            if rp.id != ng.client.my_id {
+                                                ng.remotes.insert(rp.id, rp);
+                                            }
+                                        }
+                                    }
+                                    Msg::Chat { from, text } => {
+                                        ng.chat.push(format!("{from}: {text}"));
+                                    }
+                                    Msg::Notice { text } => ng.chat.push(text),
+                                    Msg::Error { text } => ng.chat.push(text),
+                                    _ => {}
+                                }
+                            }
+                            if ng.chat.len() > 30 {
+                                let excess = ng.chat.len() - 30;
+                                ng.chat.drain(..excess);
+                            }
+                        }
+                        // Chat input
+                        if g.net.is_some() {
+                            if chat_typing {
+                                if is_key_pressed(KeyCode::Enter) {
+                                    if !chat_input.trim().is_empty() {
+                                        if let Some(ng) = g.net.as_mut() {
+                                            ng.client.send(&Msg::Chat {
+                                                from: username.clone(),
+                                                text: chat_input.clone(),
+                                            });
+                                        }
+                                    }
+                                    chat_input.clear();
+                                    chat_typing = false;
+                                } else if is_key_pressed(KeyCode::Escape) {
+                                    chat_typing = false;
+                                    paused = false;
+                                } else {
+                                    ui::edit_text(&mut chat_input, 160);
+                                }
+                            } else if is_key_pressed(KeyCode::Enter) {
+                                chat_typing = true;
+                            }
                         }
                     }
                     g.cam.target = vec3(g.player.pos[0], g.player.pos[1] + 1.2, g.player.pos[2]);
 
-                    clear_background(Color::new(0.53, 0.81, 0.98, 1.0));
+                    clear_background(sky_color(&g.place));
                     set_camera(&g.cam.camera());
                     draw_place(&g.place, g.time, Some(&g.player.collected), None);
+                    draw_dynamic(&g.place, &g.player, g.time);
                     draw_avatar_custom(&g.player, &avatar);
+                    if let Some(ng) = &g.net {
+                        for rp in ng.remotes.values() {
+                            let mut fake = PlayerState::new(&g.place);
+                            fake.pos = rp.pos;
+                            fake.facing = rp.yaw;
+                            fake.walk_phase = rp.walk_phase;
+                            fake.on_ground = rp.on_ground;
+                            draw_avatar_custom(&fake, &rp.avatar);
+                        }
+                    }
                     set_default_camera();
+                    if g.place.fog {
+                        draw_rectangle(0.0, 0.0, screen_width(), screen_height(), Color::new(0.85, 0.9, 0.95, 0.18));
+                    }
+                    // Remote username labels (projected)
+                    if let Some(ng) = &g.net {
+                        let eye = g.cam.eye();
+                        let fwd = (g.cam.target - eye).normalize_or_zero();
+                        let right = fwd.cross(vec3(0.0, 1.0, 0.0)).normalize_or_zero();
+                        let up = right.cross(fwd);
+                        let tan = (62.0f32.to_radians() / 2.0).tan();
+                        let aspect = screen_width() / screen_height().max(1.0);
+                        for rp in ng.remotes.values() {
+                            let head = vec3(rp.pos[0], rp.pos[1] + 1.9, rp.pos[2]) - eye;
+                            let z = head.dot(fwd);
+                            if z > 0.5 {
+                                let sx = screen_width() / 2.0 + (head.dot(right) / z) / (tan * aspect) * screen_width() / 2.0;
+                                let sy = screen_height() / 2.0 - (head.dot(up) / z) / tan * screen_height() / 2.0;
+                                ui::centered(sx + 1.0, sy + 1.0, &rp.username, 19.0, Color::new(0.0, 0.0, 0.0, 0.7));
+                                ui::centered(sx, sy, &rp.username, 19.0, WHITE);
+                            }
+                        }
+                        // Player list + host info + chat
+                        ui::panel(screen_width() - 252.0, 76.0, 236.0, 44.0 + (ng.remotes.len() + 1) as f32 * 24.0);
+                        ui::label(screen_width() - 238.0, 102.0, &format!("Players ({})", ng.remotes.len() + 1), 19.0, ui::ACCENT2);
+                        ui::label(screen_width() - 238.0, 126.0, &format!("{username} (you)"), 18.0, ui::TEXT);
+                        for (i, rp) in ng.remotes.values().enumerate() {
+                            ui::label(screen_width() - 238.0, 150.0 + i as f32 * 24.0, &rp.username, 18.0, ui::TEXT);
+                        }
+                        ui::label(16.0, 122.0, &ng.host_info, 18.0, Color::new(0.1, 0.12, 0.2, 0.9));
+                        let chat_y = screen_height() - 150.0;
+                        for (i, line) in ng.chat.iter().rev().take(6).enumerate() {
+                            ui::label(17.0, chat_y - i as f32 * 22.0 + 1.0, line, 18.0, Color::new(0.0, 0.0, 0.0, 0.65));
+                            ui::label(16.0, chat_y - i as f32 * 22.0, line, 18.0, WHITE);
+                        }
+                        if chat_typing {
+                            ui::panel(14.0, screen_height() - 108.0, 520.0, 40.0);
+                            ui::label(24.0, screen_height() - 82.0, &format!("Chat: {chat_input}_"), 19.0, ui::TEXT);
+                        } else {
+                            ui::label(16.0, screen_height() - 82.0, "ENTER chat", 17.0, Color::new(0.1, 0.12, 0.2, 0.85));
+                        }
+                    }
+                    if let Some(msg) = &g.player.message {
+                        let w = measure_text(msg, None, 21, 1.0).width + 36.0;
+                        ui::panel(screen_width() / 2.0 - w / 2.0, screen_height() - 170.0, w, 46.0);
+                        ui::centered(screen_width() / 2.0, screen_height() - 140.0, msg, 21.0, ui::TEXT);
+                    }
 
                     // HUD
                     ui::panel(16.0, 16.0, 330.0, 86.0);

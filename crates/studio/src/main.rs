@@ -2,11 +2,14 @@
 //! to the Sowa player app.
 
 use macroquad::prelude::*;
-use sowa_core::model::{library_dir, load_library, publish, slug, Axis, Block, Kind, Place};
+use sowa_core::install;
+use sowa_core::model::{library_dir, load_library, publish, slug, Axis, Block, Kind, Material, Place, Shape};
 use sowa_core::physics::{step_player, PlayerState, WALK_SPEED};
-use sowa_core::places::{demo_place, template_baseplate, template_blank, template_obby};
+use sowa_core::places::{demo_place, template_baseplate, template_blank, template_castle, template_city, template_obby, template_race, template_tycoon};
 use sowa_core::avatar::{load_avatar, Avatar};
-use sowa_core::render::{draw_avatar_custom, draw_grid, draw_place, ray_aabb, OrbitCam};
+use sowa_core::render::{draw_avatar_custom, draw_dynamic, draw_grid, draw_place, ray_aabb, sky_color, OrbitCam};
+use sowa_core::update::{self, ReleaseInfo};
+use std::sync::mpsc::Receiver;
 use sowa_core::sound::Sounds;
 use sowa_core::ui;
 use std::path::PathBuf;
@@ -23,6 +26,9 @@ fn window_conf() -> Conf {
 #[derive(Clone, Copy, PartialEq)]
 enum Tool {
     Select,
+    Move,
+    Scale,
+    Rotate,
     Place,
     Erase,
 }
@@ -33,6 +39,8 @@ enum Focus {
     Name,
     Desc,
     Author,
+    ObjName,
+    ObjText,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -64,6 +72,13 @@ struct Editor {
     color: [u8; 3],
     selected: Option<usize>,
     undo: Vec<Place>,
+    redo: Vec<Place>,
+    clipboard: Option<Block>,
+    stamp: bool,
+    snap: bool,
+    explorer_scroll: f32,
+    update_rx: Option<Receiver<Option<ReleaseInfo>>>,
+    update_info: Option<ReleaseInfo>,
     status: String,
     mode: Mode,
     show_publish: bool,
@@ -92,6 +107,13 @@ impl Editor {
             color: Kind::Normal.default_color(),
             selected: None,
             undo: Vec::new(),
+            redo: Vec::new(),
+            clipboard: None,
+            stamp: true,
+            snap: true,
+            explorer_scroll: 0.0,
+            update_rx: None,
+            update_info: None,
             status: "Welcome to Sowa Studios! This is the demo place — edit it, playtest it, publish it.".into(),
             mode: Mode::Edit,
             show_publish: false,
@@ -105,6 +127,7 @@ impl Editor {
         }
     }
     fn snapshot(&mut self) {
+        self.redo.clear();
         self.undo.push(self.place.clone());
         if self.undo.len() > 60 {
             self.undo.remove(0);
@@ -112,9 +135,31 @@ impl Editor {
     }
     fn do_undo(&mut self) {
         if let Some(p) = self.undo.pop() {
+            self.redo.push(self.place.clone());
             self.place = p;
             self.selected = None;
             self.status = "Undone.".into();
+        }
+    }
+    fn do_redo(&mut self) {
+        if let Some(p) = self.redo.pop() {
+            self.undo.push(self.place.clone());
+            self.place = p;
+            self.selected = None;
+            self.status = "Redone.".into();
+        }
+    }
+    fn duplicate_selected(&mut self) {
+        if let Some(i) = self.selected {
+            if i < self.place.blocks.len() {
+                self.snapshot();
+                let mut b = self.place.blocks[i].clone();
+                b.pos[0] += 2.0;
+                b.pos[2] += 2.0;
+                self.place.blocks.push(b);
+                self.selected = Some(self.place.blocks.len() - 1);
+                self.status = "Duplicated (Ctrl+D).".into();
+            }
         }
     }
     fn drafts_dir(&self) -> PathBuf {
@@ -170,10 +215,27 @@ fn in_rect(mx: f32, my: f32, x: f32, y: f32, w: f32, h: f32) -> bool {
 
 #[macroquad::main(window_conf)]
 async fn main() {
+    if install::wants_uninstall() {
+        install::uninstall();
+        return;
+    }
     let mut ed = Editor::new();
     ed.sounds = Some(Sounds::load().await);
+    ed.update_rx = Some(update::check_in_background());
     loop {
         let dt = get_frame_time().min(0.05);
+        if let Some(rx) = &ed.update_rx {
+            if let Ok(result) = rx.try_recv() {
+                ed.update_rx = None;
+                if let Some(rel) = result {
+                    if update::update_available(&rel.tag, update::stored_tag().as_deref(), false) {
+                        ed.update_info = Some(rel);
+                    } else if update::stored_tag().is_none() {
+                        update::store_tag(&rel.tag);
+                    }
+                }
+            }
+        }
         let sw = screen_width();
         let sh = screen_height();
 
@@ -190,7 +252,7 @@ async fn main() {
             ed.cam.pitch = (ed.cam.pitch + d.y * 3.2).clamp(0.05, 1.45);
         }
         let (mx, my) = mouse_position();
-        let over_viewport = mx > 218.0 && mx < sw - 258.0 && my > 58.0 && my < sh - 40.0
+        let over_viewport = mx > 218.0 && mx < sw - 318.0 && my > 104.0 && my < sh - 40.0
             && !ed.show_publish && !ed.show_load;
         if over_viewport {
             let (_, wy) = mouse_wheel();
@@ -221,6 +283,28 @@ async fn main() {
             if is_key_down(KeyCode::LeftControl) && is_key_pressed(KeyCode::Z) {
                 ed.do_undo();
             }
+            if is_key_down(KeyCode::LeftControl) && is_key_pressed(KeyCode::Y) {
+                ed.do_redo();
+            }
+            if is_key_down(KeyCode::LeftControl) && is_key_pressed(KeyCode::D) {
+                ed.duplicate_selected();
+            }
+            if is_key_down(KeyCode::LeftControl) && is_key_pressed(KeyCode::C) {
+                if let Some(i) = ed.selected {
+                    ed.clipboard = ed.place.blocks.get(i).cloned();
+                    ed.status = "Copied. Ctrl+V pastes.".into();
+                }
+            }
+            if is_key_down(KeyCode::LeftControl) && is_key_pressed(KeyCode::V) {
+                if let Some(b) = ed.clipboard.clone() {
+                    ed.snapshot();
+                    let mut b = b;
+                    b.pos[0] += 2.0;
+                    ed.place.blocks.push(b);
+                    ed.selected = Some(ed.place.blocks.len() - 1);
+                    ed.status = "Pasted.".into();
+                }
+            }
             if is_key_pressed(KeyCode::Delete) || is_key_pressed(KeyCode::Backspace) {
                 if let Some(i) = ed.selected {
                     ed.snapshot();
@@ -229,10 +313,25 @@ async fn main() {
                     ed.status = "Block deleted.".into();
                 }
             }
-            // Arrow keys nudge selected block
+            // Arrow keys act by tool: Move / Scale / Rotate
+            if ed.tool == Tool::Rotate && is_key_pressed(KeyCode::R) {
+                if let Some(i) = ed.selected {
+                    ed.place.blocks[i].rotation = (ed.place.blocks[i].rotation + 45.0) % 360.0;
+                    ed.status = format!("Rotation {}°", ed.place.blocks[i].rotation);
+                }
+            }
             if let Some(i) = ed.selected {
                 let step = if is_key_down(KeyCode::LeftShift) { 0.5 } else { 1.0 };
                 let mut moved = false;
+                if ed.tool == Tool::Scale {
+                    let b = &mut ed.place.blocks[i];
+                    if is_key_pressed(KeyCode::Right) { b.size[0] = (b.size[0] + step).clamp(0.4, 60.0); }
+                    if is_key_pressed(KeyCode::Left) { b.size[0] = (b.size[0] - step).clamp(0.4, 60.0); }
+                    if is_key_pressed(KeyCode::Up) { b.size[2] = (b.size[2] + step).clamp(0.4, 60.0); }
+                    if is_key_pressed(KeyCode::Down) { b.size[2] = (b.size[2] - step).clamp(0.4, 60.0); }
+                    if is_key_pressed(KeyCode::PageUp) { b.size[1] = (b.size[1] + step).clamp(0.4, 60.0); }
+                    if is_key_pressed(KeyCode::PageDown) { b.size[1] = (b.size[1] - step).clamp(0.4, 60.0); }
+                }
                 let b = &mut ed.place.blocks[i];
                 if is_key_pressed(KeyCode::Left) {
                     b.pos[0] -= step;
@@ -291,8 +390,11 @@ async fn main() {
             } else if dir.y < -0.01 {
                 let t = -origin.y / dir.y;
                 if t > 0.0 && t < 220.0 {
-                    let px = (origin.x + dir.x * t).round();
-                    let pz = (origin.z + dir.z * t).round();
+                    let (px, pz) = if ed.snap {
+                        ((origin.x + dir.x * t).round(), (origin.z + dir.z * t).round())
+                    } else {
+                        (origin.x + dir.x * t, origin.z + dir.z * t)
+                    };
                     if px.abs() < 90.0 && pz.abs() < 90.0 {
                         ghost = Some([px, size[1] / 2.0, pz]);
                     }
@@ -300,8 +402,9 @@ async fn main() {
             }
         }
         if over_viewport && is_mouse_button_released(MouseButton::Left) {
+            ed.focus = Focus::None;
             match ed.tool {
-                Tool::Select => {
+                Tool::Select | Tool::Move | Tool::Scale | Tool::Rotate => {
                     ed.selected = hit.map(|h| h.0);
                     if let Some(i) = ed.selected {
                         ed.color = ed.place.blocks[i].color;
@@ -338,13 +441,16 @@ async fn main() {
                         }
                         ed.selected = Some(ed.place.blocks.len() - 1);
                         ed.status = format!("Placed {}. Click again to stack more!", ed.kind.label());
+                        if !ed.stamp {
+                            ed.tool = Tool::Select;
+                        }
                     }
                 }
             }
         }
 
         // ---------- draw world ----------
-        clear_background(Color::new(0.53, 0.81, 0.98, 1.0));
+        clear_background(sky_color(&ed.place));
         set_camera(&ed.cam.camera());
         draw_grid(30);
         draw_place(&ed.place, get_time() as f32, None, ed.selected);
@@ -360,12 +466,28 @@ async fn main() {
         }
         set_default_camera();
 
-        // ---------- top bar ----------
-        draw_rectangle(0.0, 0.0, sw, 58.0, ui::PANEL);
-        ui::label(16.0, 38.0, "SOWA STUDIOS", 27.0, ui::TEXT);
-        ui::label(205.0, 38.0, &ed.place.name, 21.0, ui::ACCENT2);
+        // ---------- top ribbon ----------
+        draw_rectangle(0.0, 0.0, sw, 100.0, ui::PANEL);
+        ui::label(16.0, 34.0, "SOWA STUDIOS", 26.0, ui::TEXT);
+        ui::label(205.0, 34.0, &ed.place.name, 20.0, ui::ACCENT2);
+        if let Some(rel) = &ed.update_info {
+            if ui::button(420.0, 8.0, 240.0, 36.0, &format!("Update {} — now", rel.tag), true) {
+                if let Some(url) = rel.asset_url("SowaStudios.exe").map(|s| s.to_string()) {
+                    let tag = rel.tag.clone();
+                    std::thread::spawn(move || {
+                        if let Ok(path) = update::download_to_temp(&url, "SowaStudios.exe") {
+                            if update::apply_update(&path).is_ok() {
+                                update::store_tag(&tag);
+                                std::process::exit(0);
+                            }
+                        }
+                    });
+                }
+                ed.status = "Downloading update...".into();
+            }
+        }
         let mut bx = sw - 760.0;
-        if ui::button(bx, 10.0, 104.0, 38.0, "Playtest", true) {
+        if ui::button(bx, 8.0, 104.0, 38.0, "▶ Playtest", true) {
             ed.player = Some(PlayerState::new(&ed.place));
             ed.play_time = 0.0;
             ed.won = false;
@@ -375,69 +497,98 @@ async fn main() {
             ed.cam.dist = 13.0;
         }
         bx += 112.0;
-        if ui::button(bx, 10.0, 104.0, 38.0, "Publish", true) {
+        if ui::button(bx, 8.0, 104.0, 38.0, "Publish", true) {
             ed.show_publish = true;
             ed.focus = Focus::Name;
         }
         bx += 112.0;
-        if ui::button(bx, 10.0, 84.0, 38.0, "Save", false) {
+        if ui::button(bx, 8.0, 84.0, 38.0, "Save", false) {
             ed.save_draft();
         }
         bx += 92.0;
-        if ui::button(bx, 10.0, 84.0, 38.0, "Load", false) {
+        if ui::button(bx, 8.0, 84.0, 38.0, "Load", false) {
             ed.show_load = true;
         }
         bx += 92.0;
-        if ui::button(bx, 10.0, 84.0, 38.0, "Undo", false) {
+        if ui::button(bx, 8.0, 84.0, 38.0, "Undo", false) {
             ed.do_undo();
         }
         bx += 92.0;
-        if ui::button(bx, 10.0, 84.0, 38.0, "Clear", false) {
+        if ui::button(bx, 8.0, 84.0, 38.0, "Redo", false) {
+            ed.do_redo();
+        }
+        bx += 92.0;
+        if ui::button(bx, 8.0, 84.0, 38.0, "Clear", false) {
             ed.snapshot();
             ed.place.blocks.clear();
             ed.selected = None;
             ed.status = "Cleared. Undo brings it back.".into();
         }
-
-        // ---------- left panel: tools ----------
-        ui::panel(10.0, 68.0, 198.0, sh - 118.0);
-        ui::label(24.0, 98.0, "TOOLS", 19.0, ui::MUTED);
-        for (i, (tool, name)) in [
+        // Ribbon row 2: tools + toggles + templates
+        let tools = [
             (Tool::Select, "Select"),
+            (Tool::Move, "Move"),
+            (Tool::Scale, "Scale"),
+            (Tool::Rotate, "Rotate"),
             (Tool::Place, "Place"),
             (Tool::Erase, "Erase"),
-        ]
-        .iter()
-        .enumerate()
-        {
-            let y = 106.0 + i as f32 * 40.0;
-            if ui::button(22.0, y, 174.0, 35.0, name, ed.tool == *tool) {
+        ];
+        for (i, (tool, name)) in tools.iter().enumerate() {
+            if ui::button(12.0 + i as f32 * 92.0, 54.0, 86.0, 38.0, name, ed.tool == *tool) {
                 ed.tool = *tool;
             }
         }
-        ui::label(24.0, 240.0, "BLOCKS", 19.0, ui::MUTED);
+        if ui::button(570.0, 54.0, 110.0, 38.0, "Duplicate", false) {
+            ed.duplicate_selected();
+        }
+        if ui::button(686.0, 54.0, 90.0, 38.0, "Delete", false) {
+            if let Some(i) = ed.selected {
+                ed.snapshot();
+                ed.place.blocks.remove(i);
+                ed.selected = None;
+                ed.status = "Block deleted.".into();
+            }
+        }
+        if ui::button(782.0, 54.0, 110.0, 38.0, if ed.stamp { "Stamp: ON" } else { "Stamp: off" }, ed.stamp) {
+            ed.stamp = !ed.stamp;
+        }
+        if ui::button(898.0, 54.0, 100.0, 38.0, if ed.snap { "Snap: ON" } else { "Snap: off" }, ed.snap) {
+            ed.snap = !ed.snap;
+        }
+        if !install::is_installed() {
+            if ui::button(1004.0, 54.0, 150.0, 38.0, "Install on PC", true) {
+                match install::install_self("SowaStudios.exe", "Sowa.exe") {
+                    Ok(path) => {
+                        install::launch(&path);
+                        std::process::exit(0);
+                    }
+                    Err(e) => ed.status = e,
+                }
+            }
+        } else {
+            ui::label(1010.0, 79.0, "Installed ✓", 18.0, ui::ACCENT2);
+        }
+
+        // ---------- left panel: objects / color / lighting ----------
+        ui::panel(10.0, 106.0, 198.0, sh - 156.0);
+        ui::label(24.0, 132.0, "OBJECTS", 19.0, ui::MUTED);
         for (i, kind) in Kind::ALL.iter().enumerate() {
-            let y = 250.0 + i as f32 * 36.0;
+            let x = 18.0 + (i % 2) as f32 * 94.0;
+            let y = 140.0 + (i / 2) as f32 * 34.0;
             let active = ed.tool == Tool::Place && ed.kind == *kind;
-            if ui::button(22.0, y, 174.0, 32.0, kind.label(), active) {
+            if ui::button(x, y, 90.0, 30.0, kind.label(), active) {
                 ed.kind = *kind;
                 ed.color = kind.default_color();
                 ed.tool = Tool::Place;
             }
             let c = kind.default_color();
-            draw_rectangle(
-                30.0,
-                y + 8.0,
-                16.0,
-                16.0,
-                Color::from_rgba(c[0], c[1], c[2], 255),
-            );
+            draw_rectangle(x + 5.0, y + 8.0, 13.0, 13.0, Color::from_rgba(c[0], c[1], c[2], 255));
         }
-        let cy = 250.0 + Kind::ALL.len() as f32 * 36.0 + 12.0;
-        ui::label(24.0, cy, "COLOR", 19.0, ui::MUTED);
+        let cy = 140.0 + 9.0 * 34.0 + 8.0;
+        ui::label(24.0, cy, "COLOR", 18.0, ui::MUTED);
         for (i, c) in PALETTE.iter().enumerate() {
             let x = 24.0 + (i % 6) as f32 * 30.0;
-            let y = cy + 10.0 + (i / 6) as f32 * 30.0;
+            let y = cy + 8.0 + (i / 6) as f32 * 30.0;
             draw_rectangle(x, y, 26.0, 26.0, Color::from_rgba(c[0], c[1], c[2], 255));
             if ed.color == *c {
                 draw_rectangle_lines(x - 2.0, y - 2.0, 30.0, 30.0, 3.0, WHITE);
@@ -450,110 +601,169 @@ async fn main() {
                 }
             }
         }
+        // Lighting
+        let ly = cy + 78.0;
+        ui::label(24.0, ly, "LIGHTING", 18.0, ui::MUTED);
+        let skies: [(&str, [u8; 3], f32); 4] = [
+            ("Day", [135, 206, 250], 0.5),
+            ("Sunset", [250, 160, 110], 0.78),
+            ("Night", [25, 35, 80], 0.02),
+            ("Candy", [250, 180, 230], 0.5),
+        ];
+        for (i, (name, sky, tod)) in skies.iter().enumerate() {
+            let x = 18.0 + (i % 2) as f32 * 94.0;
+            let y = ly + 8.0 + (i / 2) as f32 * 36.0;
+            if ui::button(x, y, 90.0, 32.0, name, ed.place.sky == *sky) {
+                ed.place.sky = *sky;
+                ed.place.time_of_day = *tod;
+            }
+        }
+        if ui::button(18.0, ly + 84.0, 90.0, 32.0, "Time -", false) {
+            ed.place.time_of_day = (ed.place.time_of_day - 0.08).clamp(0.0, 1.0);
+        }
+        if ui::button(112.0, ly + 84.0, 90.0, 32.0, "Time +", false) {
+            ed.place.time_of_day = (ed.place.time_of_day + 0.08).clamp(0.0, 1.0);
+        }
+        if ui::button(18.0, ly + 122.0, 184.0, 32.0, if ed.place.fog { "Fog: ON" } else { "Fog: off" }, ed.place.fog) {
+            ed.place.fog = !ed.place.fog;
+        }
 
-        // ---------- right panel: properties ----------
-        let rx = sw - 248.0;
-        ui::panel(rx, 68.0, 238.0, sh - 118.0);
-        ui::label(rx + 14.0, 98.0, "PROPERTIES", 19.0, ui::MUTED);
+        // ---------- right panel: explorer + properties ----------
+        let rx = sw - 308.0;
+        ui::panel(rx, 106.0, 298.0, sh - 156.0);
+        ui::label(rx + 14.0, 132.0, &format!("EXPLORER ({})", ed.place.blocks.len()), 18.0, ui::MUTED);
+        // Explorer list (scroll with wheel over panel)
+        if mx > rx && my > 140.0 && my < 330.0 {
+            let (_, wy) = mouse_wheel();
+            ed.explorer_scroll = (ed.explorer_scroll - wy * 26.0).max(0.0);
+        }
+        let mut explorer_click: Option<usize> = None;
+        for (i, b) in ed.place.blocks.iter().enumerate() {
+            let y = 140.0 + i as f32 * 26.0 - ed.explorer_scroll;
+            if y < 138.0 || y > 326.0 {
+                continue;
+            }
+            let name = if b.name.is_empty() { b.kind.label() } else { &b.name };
+            let label = format!("{}  ({})", name, b.kind.label());
+            if ui::button(rx + 10.0, y, 278.0, 24.0, &label, ed.selected == Some(i)) {
+                explorer_click = Some(i);
+            }
+            let c = b.color;
+            draw_rectangle(rx + 16.0, y + 5.0, 13.0, 13.0, Color::from_rgba(c[0], c[1], c[2], 255));
+        }
+        if let Some(i) = explorer_click {
+            ed.selected = Some(i);
+            ed.color = ed.place.blocks[i].color;
+        }
+        draw_rectangle(rx + 10.0, 336.0, 278.0, 2.0, Color::new(1.0, 1.0, 1.0, 0.15));
+        ui::label(rx + 14.0, 360.0, "PROPERTIES", 18.0, ui::MUTED);
         if let Some(i) = ed.selected {
             if i < ed.place.blocks.len() {
-                let (kind_label, pos, size, axis, range, speed) = {
+                // Rename + text fields
+                if ui::text_field(rx + 14.0, 368.0, 270.0, 34.0, &ed.place.blocks[i].name.clone(), "Object name", ed.focus == Focus::ObjName) {
+                    ed.focus = Focus::ObjName;
+                }
+                if ed.focus == Focus::ObjName {
+                    let mut n = ed.place.blocks[i].name.clone();
+                    ui::edit_text(&mut n, 32);
+                    ed.place.blocks[i].name = n;
+                }
+                if ui::text_field(rx + 14.0, 408.0, 270.0, 34.0, &ed.place.blocks[i].text.clone(), "Sign/NPC text or door link", ed.focus == Focus::ObjText) {
+                    ed.focus = Focus::ObjText;
+                }
+                if ed.focus == Focus::ObjText {
+                    let mut tx = ed.place.blocks[i].text.clone();
+                    ui::edit_text(&mut tx, 90);
+                    ed.place.blocks[i].text = tx;
+                }
+                let (pos, size, kind) = {
                     let b = &ed.place.blocks[i];
-                    (b.kind.label(), b.pos, b.size, b.axis, b.range, b.speed)
+                    (b.pos, b.size, b.kind)
                 };
-                ui::label(rx + 14.0, 130.0, kind_label, 24.0, ui::TEXT);
-                ui::label(
-                    rx + 14.0,
-                    156.0,
-                    &format!("Pos  {:.1}, {:.1}, {:.1}", pos[0], pos[1], pos[2]),
-                    18.0,
-                    ui::MUTED,
-                );
-                ui::label(
-                    rx + 14.0,
-                    180.0,
-                    &format!("Size {:.1} x {:.1} x {:.1}", size[0], size[1], size[2]),
-                    18.0,
-                    ui::MUTED,
-                );
-                // Move buttons
-                ui::label(rx + 14.0, 214.0, "Move", 19.0, ui::TEXT);
-                let moves: [(&str, usize, f32); 6] = [
-                    ("X-", 0, -1.0),
-                    ("X+", 0, 1.0),
-                    ("Y-", 1, -1.0),
-                    ("Y+", 1, 1.0),
-                    ("Z-", 2, -1.0),
-                    ("Z+", 2, 1.0),
-                ];
+                ui::label(rx + 14.0, 464.0, &format!("{}  pos {:.1},{:.1},{:.1}", kind.label(), pos[0], pos[1], pos[2]), 16.0, ui::MUTED);
+                ui::label(rx + 14.0, 484.0, &format!("size {:.1} x {:.1} x {:.1}", size[0], size[1], size[2]), 16.0, ui::MUTED);
+                // Move / resize mini grids
+                let moves: [(&str, usize, f32); 6] = [("X-", 0, -1.0), ("X+", 0, 1.0), ("Y-", 1, -1.0), ("Y+", 1, 1.0), ("Z-", 2, -1.0), ("Z+", 2, 1.0)];
                 for (k, (name, axis_i, d)) in moves.iter().enumerate() {
-                    let x = rx + 14.0 + (k % 3) as f32 * 72.0;
-                    let y = 224.0 + (k / 3) as f32 * 42.0;
-                    if ui::button(x, y, 64.0, 36.0, name, false) {
+                    if ui::button(rx + 14.0 + k as f32 * 46.0, 492.0, 42.0, 30.0, name, false) {
                         ed.place.blocks[i].pos[*axis_i] += d;
                     }
                 }
-                ui::label(rx + 14.0, 330.0, "Resize", 19.0, ui::TEXT);
-                let resizes: [(&str, usize, f32); 6] = [
-                    ("W-", 0, -1.0),
-                    ("W+", 0, 1.0),
-                    ("H-", 1, -1.0),
-                    ("H+", 1, 1.0),
-                    ("D-", 2, -1.0),
-                    ("D+", 2, 1.0),
-                ];
+                let resizes: [(&str, usize, f32); 6] = [("W-", 0, -1.0), ("W+", 0, 1.0), ("H-", 1, -1.0), ("H+", 1, 1.0), ("D-", 2, -1.0), ("D+", 2, 1.0)];
                 for (k, (name, axis_i, d)) in resizes.iter().enumerate() {
-                    let x = rx + 14.0 + (k % 3) as f32 * 72.0;
-                    let y = 340.0 + (k / 3) as f32 * 42.0;
-                    if ui::button(x, y, 64.0, 36.0, name, false) {
+                    if ui::button(rx + 14.0 + k as f32 * 46.0, 526.0, 42.0, 30.0, name, false) {
                         let b = &mut ed.place.blocks[i];
                         b.size[*axis_i] = (b.size[*axis_i] + d).clamp(0.4, 60.0);
                     }
                 }
-                if ed.place.blocks[i].kind == Kind::Moving {
-                    ui::label(rx + 14.0, 452.0, "Moving platform", 19.0, ui::TEXT);
-                    if ui::button(rx + 14.0, 462.0, 210.0, 36.0, &format!("Axis: {}", axis.label()), false) {
+                // Shape + material cycle buttons
+                let shape = ed.place.blocks[i].shape;
+                if ui::button(rx + 14.0, 562.0, 132.0, 32.0, &format!("Shape: {}", shape.label()), false) {
+                    let idx = Shape::ALL.iter().position(|s| *s == shape).unwrap_or(0);
+                    ed.place.blocks[i].shape = Shape::ALL[(idx + 1) % Shape::ALL.len()];
+                }
+                let mat = ed.place.blocks[i].material;
+                if ui::button(rx + 152.0, 562.0, 132.0, 32.0, &format!("{}", mat.label()), false) {
+                    let idx = Material::ALL.iter().position(|m| *m == mat).unwrap_or(0);
+                    ed.place.blocks[i].material = Material::ALL[(idx + 1) % Material::ALL.len()];
+                }
+                // Toggles row
+                let collide = ed.place.blocks[i].collide;
+                if ui::button(rx + 14.0, 600.0, 86.0, 32.0, if collide { "Collide ✓" } else { "No collide" }, collide) {
+                    ed.place.blocks[i].collide = !collide;
+                }
+                let anchored = ed.place.blocks[i].anchored;
+                if ui::button(rx + 104.0, 600.0, 86.0, 32.0, if anchored { "Anchored" } else { "Loose" }, anchored) {
+                    ed.place.blocks[i].anchored = !anchored;
+                }
+                if ui::button(rx + 194.0, 600.0, 90.0, 32.0, &format!("Rot {}°", ed.place.blocks[i].rotation as i32), false) {
+                    ed.place.blocks[i].rotation = (ed.place.blocks[i].rotation + 45.0) % 360.0;
+                }
+                // Transparency + moving platform controls share a row
+                if ui::button(rx + 14.0, 638.0, 132.0, 32.0, &format!("Ghost {:.0}%", ed.place.blocks[i].transparency * 100.0), false) {
+                    let t = ed.place.blocks[i].transparency + 0.25;
+                    ed.place.blocks[i].transparency = if t > 0.76 { 0.0 } else { t };
+                }
+                if kind == Kind::Moving {
+                    let (axis, range, speed) = {
+                        let b = &ed.place.blocks[i];
+                        (b.axis, b.range, b.speed)
+                    };
+                    if ui::button(rx + 152.0, 638.0, 132.0, 32.0, &format!("Axis {}", axis.label()), false) {
                         ed.place.blocks[i].axis = axis.next();
                     }
-                    ui::label(rx + 14.0, 526.0, &format!("Range {:.0} studs", range), 18.0, ui::MUTED);
-                    if ui::button(rx + 14.0, 534.0, 100.0, 34.0, "Range -", false) {
+                    if ui::button(rx + 14.0, sh - 92.0, 86.0, 30.0, "Range-", false) {
                         ed.place.blocks[i].range = (range - 1.0).clamp(1.0, 30.0);
                     }
-                    if ui::button(rx + 124.0, 534.0, 100.0, 34.0, "Range +", false) {
+                    if ui::button(rx + 104.0, sh - 92.0, 86.0, 30.0, "Range+", false) {
                         ed.place.blocks[i].range = (range + 1.0).clamp(1.0, 30.0);
                     }
-                    ui::label(rx + 14.0, 596.0, &format!("Speed {:.1}", speed), 18.0, ui::MUTED);
-                    if ui::button(rx + 14.0, 604.0, 100.0, 34.0, "Slower", false) {
-                        ed.place.blocks[i].speed = (speed - 0.2).clamp(0.2, 3.0);
+                    if ui::button(rx + 194.0, sh - 92.0, 90.0, 30.0, &format!("Spd {speed:.1}+"), false) {
+                        let s = ed.place.blocks[i].speed + 0.2;
+                        ed.place.blocks[i].speed = if s > 3.0 { 0.2 } else { s };
                     }
-                    if ui::button(rx + 124.0, 604.0, 100.0, 34.0, "Faster", false) {
-                        ed.place.blocks[i].speed = (speed + 0.2).clamp(0.2, 3.0);
-                    }
-                }
-                if ui::button(rx + 14.0, sh - 108.0, 210.0, 40.0, "Delete block", false) {
-                    ed.snapshot();
-                    ed.place.blocks.remove(i);
-                    ed.selected = None;
-                    ed.status = "Block deleted.".into();
                 }
             }
         } else {
-            ui::label(rx + 14.0, 132.0, "Nothing selected.", 19.0, ui::MUTED);
-            ui::label(rx + 14.0, 160.0, "Pick a block type on the", 18.0, ui::MUTED);
-            ui::label(rx + 14.0, 184.0, "left, then click in the", 18.0, ui::MUTED);
-            ui::label(rx + 14.0, 208.0, "world to place it.", 18.0, ui::MUTED);
-            ui::label(rx + 14.0, 248.0, "Templates", 19.0, ui::TEXT);
-            if ui::button(rx + 14.0, 258.0, 210.0, 38.0, "Baseplate", false) {
-                ed.set_place(template_baseplate(), "Baseplate template loaded.");
-            }
-            if ui::button(rx + 14.0, 304.0, 210.0, 38.0, "Obby course", false) {
-                ed.set_place(template_obby(), "Obby template loaded — make it yours!");
-            }
-            if ui::button(rx + 14.0, 350.0, 210.0, 38.0, "Blank place", false) {
-                ed.set_place(template_blank(), "Blank place. Build anything!");
-            }
-            if ui::button(rx + 14.0, 396.0, 210.0, 38.0, "Demo place", false) {
-                ed.set_place(demo_place(), "Demo place loaded.");
+            ui::label(rx + 14.0, 388.0, "Click an object in Explorer", 18.0, ui::MUTED);
+            ui::label(rx + 14.0, 412.0, "or in the world to edit it.", 18.0, ui::MUTED);
+            ui::label(rx + 14.0, 448.0, "TEMPLATES", 18.0, ui::TEXT);
+            let templates: [(&str, fn() -> Place); 8] = [
+                ("Baseplate", template_baseplate),
+                ("Obby", template_obby),
+                ("Tycoon", template_tycoon),
+                ("City", template_city),
+                ("Castle", template_castle),
+                ("Race", template_race),
+                ("Demo", demo_place),
+                ("Blank", template_blank),
+            ];
+            for (i, (name, make)) in templates.iter().enumerate() {
+                let x = rx + 14.0 + (i % 2) as f32 * 140.0;
+                let y = 458.0 + (i / 2) as f32 * 42.0;
+                if ui::button(x, y, 132.0, 36.0, name, false) {
+                    ed.set_place(make(), &format!("{name} template loaded."));
+                }
             }
         }
 
@@ -561,9 +771,9 @@ async fn main() {
         draw_rectangle(0.0, sh - 40.0, sw, 40.0, ui::PANEL);
         ui::label(14.0, sh - 14.0, &ed.status, 18.0, ui::TEXT);
         ui::label(
-            sw - 620.0,
+            sw - 760.0,
             sh - 14.0,
-            "Right-drag orbit • wheel zoom • WASD/QE pan • Ctrl+Z undo",
+            "Right-drag orbit • WASD/QE pan • Ctrl+D duplicate • Ctrl+C/V copy/paste • Ctrl+Z/Y undo/redo",
             17.0,
             ui::MUTED,
         );
@@ -598,7 +808,7 @@ async fn main() {
                 Focus::Name => ui::edit_text(&mut ed.place.name, 48),
                 Focus::Desc => ui::edit_text(&mut ed.place.description, 90),
                 Focus::Author => ui::edit_text(&mut ed.place.author, 32),
-                Focus::None => {}
+                _ => {}
             }
             if ui::button(cx - 260.0, cy + 140.0, 250.0, 56.0, "PUBLISH", true) {
                 if ed.place.name.trim().is_empty() {
@@ -734,7 +944,7 @@ fn playtest_frame(ed: &mut Editor, dt: f32) {
     let ppos = ed.player.as_ref().unwrap().pos;
     ed.cam.target = vec3(ppos[0], ppos[1] + 1.2, ppos[2]);
 
-    clear_background(Color::new(0.53, 0.81, 0.98, 1.0));
+    clear_background(sky_color(&ed.place));
     set_camera(&ed.cam.camera());
     draw_place(
         &ed.place,
@@ -742,6 +952,7 @@ fn playtest_frame(ed: &mut Editor, dt: f32) {
         ed.player.as_ref().map(|p| p.collected.as_slice()),
         None,
     );
+    draw_dynamic(&ed.place, ed.player.as_ref().unwrap(), ed.play_time);
     draw_avatar_custom(ed.player.as_ref().unwrap(), &ed.avatar);
     set_default_camera();
 
@@ -773,6 +984,9 @@ fn playtest_frame(ed: &mut Editor, dt: f32) {
         18.0,
         Color::new(0.1, 0.12, 0.2, 0.85),
     );
+    if let Some(msg) = &ed.player.as_ref().unwrap().message {
+        ui::centered(sw / 2.0, sh - 90.0, msg, 22.0, WHITE);
+    }
     if ed.won {
         ui::centered(sw / 2.0, 130.0, "YOU WIN! Your game works!", 44.0, Color::new(1.0, 0.85, 0.3, 1.0));
     }

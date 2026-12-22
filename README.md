@@ -76,6 +76,46 @@ Download them from the repo's Releases page and run — no installer, no admin.
 > anyway** in SmartScreen. Only a paid code-signing certificate or lots of
 > downloads removes that warning completely.
 
+## What's new in v0.3 — multiplayer + real Studios editor
+
+**Sowa is multiplayer-only, like Roblox.** There is no single-player mode:
+pressing PLAY on any game (demo included) starts a server and puts you in
+it. Friends join you from the Friends list (green **Join** button when
+you're online) or with your invite code. Studios playtest is just editor
+testing.
+
+- **Multiplayer**: host/join servers (TCP 7777, up to 50 players), invite
+  codes (`SOWA-XXXXX-XXXXX`), usernames + avatar colors shared, player
+  list, chat (Enter), join/leave notices. Same wifi/LAN just works;
+  internet play needs port-forwarding TCP 7777 or a free tunnel — there
+  are no central Sowa servers yet, so no public server browser, accounts,
+  catalog or currency (that needs always-on hosting; it's the roadmap).
+  Coins/enemies/checkpoints are per-player for now; positions, avatars,
+  names and chat are shared. Dedicated server:
+  `Sowa.exe --server <place.sowaplace> [port]`.
+- **Friends**: add by username + invite code/address, see who's online
+  (in which game, how many players), one-click Join. Stored in
+  `Documents\Sowa\friends.json`. Presence pings their server directly —
+  true friend requests/accounts need a backend later.
+- **Studios editor**: ribbon toolbar (Select/Move/Scale/Rotate/Place/
+  Erase, Duplicate, Delete, Undo/Redo, Stamp, Snap), Explorer panel
+  (every object, click to select), Properties (rename, sign/NPC text,
+  position/size, shape, material, collide, anchored, rotation,
+  transparency), shapes (Block/Wedge/Sphere/Cylinder — collision is
+  AABB-approx), materials (Plastic/Wood/Metal/Glass/Neon/Grass/Stone),
+  lighting (sky presets, time of day, fog), copy/paste, Ctrl+D.
+- **New gameplay objects**: Enemy (chases you), Button + Door, Spinner
+  hazard, Text Sign, Teleporter, NPC (talks). Templates: Baseplate,
+  Obby, Tycoon, City, Castle, Race, Demo, Blank.
+- **Auto-update** in both apps (checks GitHub releases, Update button)
+  and **Install on this PC** (copies to
+  `%LocalAppData%\Programs\Sowa`, Desktop/Start Menu shortcuts,
+  uninstall entry; `Sowa.exe --uninstall` removes it). No separate
+  installer download needed.
+- Camera FOV fixed (the fisheye bug), exe icon + version metadata added.
+
+Lua scripting is the next milestone.
+
 ## What's new in v0.2
 
 - **Sound**: jump, coin, bounce, checkpoint, speed pad, death, win and click
@@ -90,14 +130,14 @@ Download them from the repo's Releases page and run — no installer, no admin.
 ## Roadmap
 
 - **Lua scripting** in Studios (script blocks, like Luau but ours)
-- **Multiplayer**: host a server from Sowa, friends join with a code — free hosting
-  (your own PC, LAN, or a free-tier cloud box); 10–50 players per server is the target
+- **Central backend**: accounts, friend requests, public server browser,
+  catalog — needs always-on hosting (free-tier cloud box is the plan)
 - **Online publishing**: publish to a server so anyone can find and play your game
 - More block types, mobile controls
 
-## Honest limits (v0.2)
+## Honest limits (v0.3)
 
 - Publishing is local to your PC for now (shared folder), not online yet.
-- No multiplayer yet — single player + playtest.
+- Multiplayer is host-your-own-server (LAN/port-forward), no central servers yet.
 - No scripting yet — game logic comes from the special block types.
 - Windows-first; the code also builds on Linux/macOS.
