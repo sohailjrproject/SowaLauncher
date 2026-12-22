@@ -36,9 +36,23 @@ pub struct ReleaseInfo {
     pub tag: String,
     pub name: String,
     pub assets: Vec<(String, String)>, // (file name, download url)
+    /// (file name, size bytes, sha256 hex from GitHub asset digest)
+    pub asset_meta: Vec<(String, u64, Option<String>)>,
 }
 
 impl ReleaseInfo {
+    /// Download + verify (allowlist, exact size, SHA-256 digest) an asset.
+    pub fn download_asset(&self, exe_name: &str) -> Result<std::path::PathBuf, String> {
+        let url = self.asset_url(exe_name).ok_or("asset not in release")?.to_string();
+        let (size, digest) = self
+            .asset_meta
+            .iter()
+            .find(|(n, _, _)| n.eq_ignore_ascii_case(exe_name))
+            .map(|(_, s, d)| (*s, d.clone()))
+            .unwrap_or((0, None));
+        download_verified(&url, exe_name, size, digest.as_deref())
+    }
+
     pub fn asset_url(&self, exe_name: &str) -> Option<&str> {
         self.assets
             .iter()
@@ -73,7 +87,11 @@ pub fn update_available(tag: &str, stored_tag: Option<&str>, manual: bool) -> bo
     }
     match stored_tag {
         None => manual, // first run: baseline silently unless manual check
-        Some(s) => s != tag,
+        // Strictly newer build number only: never offer a downgrade.
+        Some(s) => match (parse_tag(tag), parse_tag(s)) {
+            (Some(t), Some(old)) => t > old,
+            _ => false,
+        },
     }
 }
 
@@ -103,6 +121,60 @@ pub fn store_tag(tag: &str) {
     }
 }
 
+/// Only this repo's GitHub release downloads may ever be executed.
+pub fn allowed_download_url(url: &str) -> bool {
+    url.starts_with(&format!(
+        "https://github.com/{REPO}/releases/download/"
+    )) && !url.contains(char::is_whitespace)
+        && !url.contains('"')
+}
+
+/// Minimal SHA-256 (FIPS 180-4) for update integrity; no extra deps.
+pub fn sha256_hex(data: &[u8]) -> String {
+    const K: [u32; 64] = [
+        0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+        0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+        0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+        0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+        0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+        0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+        0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+        0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+    let mut h: [u32; 8] = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+    let mut msg = data.to_vec();
+    let bitlen = (data.len() as u64) * 8;
+    msg.push(0x80);
+    while msg.len() % 64 != 56 { msg.push(0); }
+    msg.extend_from_slice(&bitlen.to_be_bytes());
+    for chunk in msg.chunks_exact(64) {
+        let mut w = [0u32; 64];
+        for i in 0..16 {
+            w[i] = u32::from_be_bytes([chunk[i*4], chunk[i*4+1], chunk[i*4+2], chunk[i*4+3]]);
+        }
+        for i in 16..64 {
+            let s0 = w[i-15].rotate_right(7) ^ w[i-15].rotate_right(18) ^ (w[i-15] >> 3);
+            let s1 = w[i-2].rotate_right(17) ^ w[i-2].rotate_right(19) ^ (w[i-2] >> 10);
+            w[i] = w[i-16].wrapping_add(s0).wrapping_add(w[i-7]).wrapping_add(s1);
+        }
+        let (mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh) =
+            (h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]);
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ ((!e) & g);
+            let t1 = hh.wrapping_add(s1).wrapping_add(ch).wrapping_add(K[i]).wrapping_add(w[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let t2 = s0.wrapping_add(maj);
+            hh = g; g = f; f = e; e = d.wrapping_add(t1);
+            d = c; c = b; b = a; a = t1.wrapping_add(t2);
+        }
+        for (i, v) in [a, b, c, d, e, f, g, hh].iter().enumerate() {
+            h[i] = h[i].wrapping_add(*v);
+        }
+    }
+    h.iter().map(|x| format!("{x:08x}")).collect()
+}
+
 pub fn parse_release_json(json: &str) -> Option<ReleaseInfo> {
     let v: serde_json::Value = serde_json::from_str(json).ok()?;
     let tag = v.get("tag_name")?.as_str()?.to_string();
@@ -112,17 +184,28 @@ pub fn parse_release_json(json: &str) -> Option<ReleaseInfo> {
         .unwrap_or(&tag)
         .to_string();
     let mut assets = Vec::new();
+    let mut asset_meta = Vec::new();
     if let Some(arr) = v.get("assets").and_then(|a| a.as_array()) {
-        for a in arr {
+        for a in arr.iter().take(32) {
             if let (Some(n), Some(u)) = (
                 a.get("name").and_then(|x| x.as_str()),
                 a.get("browser_download_url").and_then(|x| x.as_str()),
             ) {
+                if !allowed_download_url(u) {
+                    continue; // never trust an off-GitHub asset URL
+                }
                 assets.push((n.to_string(), u.to_string()));
+                let size = a.get("size").and_then(|x| x.as_u64()).unwrap_or(0);
+                let digest = a
+                    .get("digest")
+                    .and_then(|x| x.as_str())
+                    .and_then(|d| d.strip_prefix("sha256:"))
+                    .map(|d| d.to_ascii_lowercase());
+                asset_meta.push((n.to_string(), size, digest));
             }
         }
     }
-    Some(ReleaseInfo { tag, name, assets })
+    Some(ReleaseInfo { tag, name, assets, asset_meta })
 }
 
 fn fetch_latest() -> Option<ReleaseInfo> {
@@ -133,7 +216,9 @@ fn fetch_latest() -> Option<ReleaseInfo> {
         .timeout(std::time::Duration::from_secs(8))
         .call()
         .ok()?;
-    let body = resp.into_string().ok()?;
+    use std::io::Read;
+    let mut body = String::new();
+    resp.into_reader().take(1024 * 1024).read_to_string(&mut body).ok()?;
     parse_release_json(&body)
 }
 
@@ -148,6 +233,21 @@ pub fn check_in_background() -> Receiver<Option<ReleaseInfo>> {
 
 /// Download `url` to a temp file next to the current exe (or temp dir).
 pub fn download_to_temp(url: &str, exe_name: &str) -> Result<std::path::PathBuf, String> {
+    download_verified(url, exe_name, 0, None)
+}
+
+pub fn download_verified(
+    url: &str,
+    exe_name: &str,
+    expected_size: u64,
+    expected_sha256: Option<&str>,
+) -> Result<std::path::PathBuf, String> {
+    if !allowed_download_url(url) {
+        return Err("Refusing to download an update from outside this repo's GitHub releases.".into());
+    }
+    if exe_name != "Sowa.exe" && exe_name != "SowaStudios.exe" {
+        return Err("Unexpected update file name.".into());
+    }
     let resp = ureq::get(url)
         .set("User-Agent", "Sowa-Updater")
         .timeout(std::time::Duration::from_secs(120))
@@ -156,13 +256,29 @@ pub fn download_to_temp(url: &str, exe_name: &str) -> Result<std::path::PathBuf,
     let mut bytes = Vec::new();
     use std::io::Read;
     resp.into_reader()
-        .take(64 * 1024 * 1024)
+        .take(64 * 1024 * 1024 + 1)
         .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
-    if bytes.len() < 100_000 {
-        return Err("download looks too small".into());
+    if bytes.len() > 64 * 1024 * 1024 {
+        return Err("download is too large - refusing".into());
     }
-    let path = std::env::temp_dir().join(format!("{exe_name}.new"));
+    if bytes.len() < 100_000 || !bytes.starts_with(b"MZ") {
+        return Err("download doesn't look like a Windows program".into());
+    }
+    if expected_size > 0 && bytes.len() as u64 != expected_size {
+        return Err("download size doesn't match the release - refusing".into());
+    }
+    if let Some(want) = expected_sha256 {
+        if sha256_hex(&bytes) != want.to_ascii_lowercase() {
+            return Err("download checksum doesn't match the release - refusing".into());
+        }
+    }
+    // Unpredictable name so another local process can't pre-plant/swap it.
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let path = std::env::temp_dir().join(format!("{exe_name}.{nonce:x}-{}.new", std::process::id()));
     std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
     Ok(path)
 }
@@ -189,7 +305,14 @@ pub fn apply_update(new_exe: &std::path::Path) -> Result<(), String> {
                 }
             }
         }
-        let bat = std::env::temp_dir().join("sowa-update.bat");
+        if new_exe.to_string_lossy().contains('"') || current.to_string_lossy().contains('"') {
+            return Err("Install path contains a quote character - download manually from GitHub Releases.".into());
+        }
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let bat = std::env::temp_dir().join(format!("sowa-update-{nonce:x}-{}.bat", std::process::id()));
         let script = format!(
             "@echo off\r\nping 127.0.0.1 -n 3 >nul\r\ncopy /y \"{}\" \"{}\" >nul\r\nstart \"\" \"{}\"\r\ndel \"%~f0\"\r\n",
             new_exe.display(),
@@ -235,15 +358,34 @@ mod tests {
     }
 
     #[test]
+    fn sha256_known_vectors() {
+        assert_eq!(sha256_hex(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert_eq!(sha256_hex(b""),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    }
+
+    #[test]
+    fn download_url_allowlist_and_no_downgrade() {
+        assert!(allowed_download_url(
+            "https://github.com/sohailjrproject/SowaLauncher/releases/download/sowa-v0.1.122/Sowa.exe"));
+        assert!(!allowed_download_url("http://github.com/sohailjrproject/SowaLauncher/releases/download/x/Sowa.exe"));
+        assert!(!allowed_download_url("https://evil.example/Sowa.exe"));
+        assert!(!allowed_download_url("https://github.com/other/repo/releases/download/x/Sowa.exe"));
+        assert!(!update_available("sowa-v0.1.100", Some("sowa-v0.1.122"), true));
+        assert!(update_available("sowa-v0.1.123", Some("sowa-v0.1.122"), false));
+    }
+
+    #[test]
     fn release_json_assets() {
         let json = r#"{"tag_name":"sowa-v0.1.116","name":"Sowa v0.1.116","assets":[
-            {"name":"Sowa.exe","browser_download_url":"https://example.com/Sowa.exe"},
-            {"name":"SowaStudios.exe","browser_download_url":"https://example.com/SowaStudios.exe"}
+            {"name":"Sowa.exe","browser_download_url":"https://github.com/sohailjrproject/SowaLauncher/releases/download/sowa-v0.1.116/Sowa.exe"},
+            {"name":"SowaStudios.exe","browser_download_url":"https://github.com/sohailjrproject/SowaLauncher/releases/download/sowa-v0.1.116/SowaStudios.exe"}
         ]}"#;
         let r = parse_release_json(json).unwrap();
         assert_eq!(r.tag, "sowa-v0.1.116");
-        assert_eq!(r.asset_url("Sowa.exe"), Some("https://example.com/Sowa.exe"));
-        assert_eq!(r.asset_url("sowastudios.exe"), Some("https://example.com/SowaStudios.exe"));
+        assert_eq!(r.asset_url("Sowa.exe"), Some("https://github.com/sohailjrproject/SowaLauncher/releases/download/sowa-v0.1.116/Sowa.exe"));
+        assert_eq!(r.asset_url("sowastudios.exe"), Some("https://github.com/sohailjrproject/SowaLauncher/releases/download/sowa-v0.1.116/SowaStudios.exe"));
         assert_eq!(r.asset_url("Nope.exe"), None);
     }
 }

@@ -1034,8 +1034,8 @@ async fn main() {
                                 if !sibling_beside {
                                     send(0.35, "Downloading SowaStudios.exe...");
                                     if let Some(rel) = update::check_in_background().recv().ok().flatten() {
-                                        if let Some(url) = rel.asset_url("SowaStudios.exe") {
-                                            downloaded = update::download_to_temp(url, "SowaStudios.exe").ok();
+                                        downloaded = rel.download_asset("SowaStudios.exe").ok();
+                                        if downloaded.is_some() {
                                         }
                                     }
                                 }
@@ -1130,7 +1130,7 @@ async fn main() {
                 {
                     sounds.click();
                     auth_status = if signup_mode { "Creating account...".into() } else { "Logging in...".into() };
-                    let (u, pw, su) = (login_user.clone(), login_pass.clone(), signup_mode);
+                    let (u, pw, su) = (login_user.clone(), std::mem::take(&mut login_pass), signup_mode);
                     let (tx, rx) = std::sync::mpsc::channel();
                     std::thread::spawn(move || {
                         let _ = tx.send(if su {
@@ -1402,10 +1402,11 @@ async fn main() {
                 if let Some(rel) = &update_info {
                     if ui::button_light_icon(cx0 + 170.0, py + 9.0, 200.0, 40.0, Some(ui::IconKind::Download), &format!("Update {}", rel.tag), true) {
                         update_status = "Downloading update...".into();
-                        if let Some(url) = rel.asset_url("Sowa.exe").map(|s| s.to_string()) {
+                        if rel.asset_url("Sowa.exe").is_some() {
                             let tag = rel.tag.clone();
+                            let rel = rel.clone();
                             std::thread::spawn(move || {
-                                if let Ok(path) = update::download_to_temp(&url, "Sowa.exe") {
+                                if let Ok(path) = rel.download_asset("Sowa.exe") {
                                     if update::apply_update(&path).is_ok() {
                                         update::store_tag(&tag);
                                         std::process::exit(0);
@@ -2292,20 +2293,37 @@ async fn main() {
                                     on_ground: g.player.on_ground,
                                 });
                             }
-                            while let Ok(msg) = ng.client.incoming.try_recv() {
+                            // Cap messages per frame; never trust a server:
+                            // sanitize strings, clamp numbers, replace the
+                            // remote set (departed/fake players expire).
+                            for _ in 0..64 {
+                                let Ok(msg) = ng.client.incoming.try_recv() else { break };
                                 match msg {
                                     Msg::Snapshot { players } => {
-                                        for rp in players {
-                                            if rp.id != ng.client.my_id {
-                                                ng.remotes.insert(rp.id, rp);
+                                        let mut next = std::collections::HashMap::new();
+                                        for mut rp in players.into_iter().take(50) {
+                                            if rp.id == ng.client.my_id { continue; }
+                                            rp.username = sowa_core::model::sanitize_text(&rp.username, 24);
+                                            for i in 0..3 {
+                                                if !rp.pos[i].is_finite() { rp.pos[i] = 0.0; }
+                                                rp.pos[i] = rp.pos[i].clamp(-500.0, 500.0);
                                             }
+                                            if !rp.yaw.is_finite() { rp.yaw = 0.0; }
+                                            if !rp.walk_phase.is_finite() { rp.walk_phase = 0.0; }
+                                            next.insert(rp.id, rp);
                                         }
+                                        ng.remotes = next;
                                     }
                                     Msg::Chat { from, text } => {
-                                        ng.chat.push(format!("{from}: {text}"));
+                                        ng.chat.push(format!(
+                                            "{}: {}",
+                                            sowa_core::model::sanitize_text(&from, 24),
+                                            sowa_core::model::sanitize_text(&text, 160)
+                                        ));
                                     }
-                                    Msg::Notice { text } => ng.chat.push(text),
-                                    Msg::Error { text } => ng.chat.push(text),
+                                    Msg::Notice { text } | Msg::Error { text } => {
+                                        ng.chat.push(sowa_core::model::sanitize_text(&text, 200));
+                                    }
                                     _ => {}
                                 }
                             }

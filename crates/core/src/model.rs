@@ -329,6 +329,24 @@ fn default_time() -> f32 {
     0.5
 }
 
+pub const MAX_PLACE_JSON_BYTES: usize = 16 * 1024 * 1024;
+pub const MAX_BLOCKS: usize = 20_000;
+pub const MAX_MESH_VERTS: usize = 6_000;
+pub const MAX_MESH_TRIS: usize = 12_000;
+pub const MAX_TOTAL_MESH_TRIS: usize = 120_000;
+
+/// Strip control + bidi-override + zero-width format chars (spoofing /
+/// renderer abuse) and cap length in chars.
+pub fn sanitize_text(s: &str, max_chars: usize) -> String {
+    s.chars()
+        .filter(|c| {
+            !c.is_control()
+                && !matches!(*c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2064}' | '\u{FEFF}')
+        })
+        .take(max_chars)
+        .collect()
+}
+
 impl Place {
     pub fn new(name: &str) -> Self {
         Place {
@@ -356,7 +374,58 @@ impl Place {
         serde_json::to_string_pretty(self).unwrap_or_default()
     }
     pub fn from_json(s: &str) -> Result<Place, String> {
-        serde_json::from_str(s).map_err(|e| e.to_string())
+        if s.len() > MAX_PLACE_JSON_BYTES {
+            return Err("Place file is too large.".into());
+        }
+        let mut place: Place = serde_json::from_str(s).map_err(|e| e.to_string())?;
+        place.validate();
+        Ok(place)
+    }
+
+    /// Security choke point: places come from remote hosts, other users'
+    /// uploads and local files, so cap counts, clamp numbers to finite
+    /// sane ranges and sanitize every string before physics/render see it.
+    pub fn validate(&mut self) {
+        self.name = sanitize_text(&self.name, 64);
+        if self.name.trim().is_empty() { self.name = "Untitled Game".into(); }
+        self.description = sanitize_text(&self.description, 256);
+        self.author = sanitize_text(&self.author, 32);
+        if !self.time_of_day.is_finite() { self.time_of_day = 0.5; }
+        self.time_of_day = self.time_of_day.clamp(0.0, 1.0);
+        self.blocks.truncate(MAX_BLOCKS);
+        let mut mesh_budget = MAX_TOTAL_MESH_TRIS;
+        for b in &mut self.blocks {
+            for i in 0..3 {
+                if !b.pos[i].is_finite() { b.pos[i] = 0.0; }
+                b.pos[i] = b.pos[i].clamp(-1000.0, 1000.0);
+                if !b.size[i].is_finite() { b.size[i] = 1.0; }
+                b.size[i] = b.size[i].clamp(0.05, 512.0);
+            }
+            if !b.range.is_finite() { b.range = 5.0; }
+            b.range = b.range.clamp(0.0, 200.0);
+            if !b.speed.is_finite() { b.speed = 0.8; }
+            b.speed = b.speed.clamp(0.0, 20.0);
+            if !b.rotation.is_finite() { b.rotation = 0.0; }
+            b.rotation = b.rotation.rem_euclid(360.0);
+            if !b.transparency.is_finite() { b.transparency = 0.0; }
+            b.transparency = b.transparency.clamp(0.0, 1.0);
+            b.name = sanitize_text(&b.name, 64);
+            b.text = sanitize_text(&b.text, 256);
+            if let Some(m) = &mut b.mesh {
+                m.verts.truncate(MAX_MESH_VERTS);
+                for v in &mut m.verts { for c in v.iter_mut() {
+                    if !c.is_finite() { *c = 0.0; }
+                    *c = c.clamp(-1000.0, 1000.0);
+                } }
+                let nv = m.verts.len() as u32;
+                m.tris.retain(|t| t.iter().all(|&i| i < nv));
+                let allowed = mesh_budget.min(MAX_MESH_TRIS);
+                m.tris.truncate(allowed);
+                mesh_budget = mesh_budget.saturating_sub(m.tris.len());
+                m.colors.truncate(m.verts.len());
+                if m.verts.is_empty() || m.tris.is_empty() { b.mesh = None; }
+            }
+        }
     }
 }
 
@@ -388,6 +457,7 @@ pub fn local_games_dir() -> PathBuf {
 pub fn slug(name: &str) -> String {
     let mut s: String = name
         .chars()
+        .take(64)
         .map(|c| {
             if c.is_ascii_alphanumeric() {
                 c.to_ascii_lowercase()
@@ -421,13 +491,16 @@ pub fn load_library() -> Vec<Place> {
     let mut out = Vec::new();
     for dir in [library_dir(), local_games_dir()] {
         if let Ok(entries) = std::fs::read_dir(&dir) {
-            for e in entries.flatten() {
+            for e in entries.flatten().take(200) {
+                if out.len() >= 100 { break; }
                 let p = e.path();
                 let is_place = p
                     .extension()
                     .map(|x| x == "sowaplace" || x == "json")
                     .unwrap_or(false);
-                if is_place {
+                if is_place
+                    && e.metadata().map(|m| m.len() as usize <= MAX_PLACE_JSON_BYTES).unwrap_or(false)
+                {
                     if let Ok(text) = std::fs::read_to_string(&p) {
                         if let Ok(place) = Place::from_json(&text) {
                             if !out.iter().any(|q: &Place| q.name == place.name) {
@@ -446,6 +519,24 @@ pub fn load_library() -> Vec<Place> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hostile_place_json_is_sanitized() {
+        // 1e30 -> inf, negative/huge sizes, bidi spoofing, OOB mesh tris
+        let json = r#"{"name":"Evil\u202EGame","description":"x","author":"a",
+          "time_of_day":1e30,
+          "blocks":[{"pos":[1e30,0,0],"size":[-5,1e30,2],"color":[1,2,3],
+            "kind":"Normal","name":"b\u200B","text":"hi\u202Ethere",
+            "mesh":{"verts":[[0,0,0],[1,0,0],[0,1,0]],"tris":[[0,1,99],[0,1,2]],"colors":[]}}]}"#;
+        let place = Place::from_json(json).unwrap();
+        assert!(!place.name.contains('\u{202E}'));
+        assert_eq!(place.time_of_day, 1.0); // clamped
+        let b = &place.blocks[0];
+        assert!(b.pos.iter().all(|v| v.is_finite()));
+        assert!(b.size.iter().all(|v| (0.05..=512.0).contains(v)));
+        assert_eq!(b.mesh.as_ref().unwrap().tris.len(), 1);
+        assert!(Place::from_json(&"x".repeat(MAX_PLACE_JSON_BYTES + 1)).is_err());
+    }
 
     #[test]
     fn save_load_round_trip() {

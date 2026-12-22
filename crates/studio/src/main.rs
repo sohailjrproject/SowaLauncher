@@ -765,10 +765,11 @@ async fn main() {
         }
         if let Some(rel) = &ed.update_info {
             if ui::button(560.0, 10.0, 190.0, 40.0, &format!("Update {}", rel.tag), true) {
-                if let Some(url) = rel.asset_url("SowaStudios.exe").map(|s| s.to_string()) {
+                if rel.asset_url("SowaStudios.exe").is_some() {
                     let tag = rel.tag.clone();
+                    let rel = rel.clone();
                     std::thread::spawn(move || {
-                        if let Ok(path) = update::download_to_temp(&url, "SowaStudios.exe") {
+                        if let Ok(path) = rel.download_asset("SowaStudios.exe") {
                             if update::apply_update(&path).is_ok() {
                                 update::store_tag(&tag);
                                 std::process::exit(0);

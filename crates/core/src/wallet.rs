@@ -85,7 +85,7 @@ impl Wallet {
         if amount <= 0 {
             return;
         }
-        self.balance += amount;
+        self.balance = self.balance.saturating_add(amount.clamp(0, 100_000));
         self.history.insert(0, format!("+{amount} {why}"));
         self.history.truncate(30);
     }

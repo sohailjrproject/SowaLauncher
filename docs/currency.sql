@@ -177,6 +177,7 @@ begin
     else raise exception 'unknown earn kind';
   end case;
   perform public.ensure_wallet(v_user);
+  perform 1 from public.wallets where user_id = v_user for update;
   select count(*) into v_today from public.transactions
    where user_id = v_user and kind = p_kind
      and created_at >= date_trunc('day', now());
@@ -247,13 +248,13 @@ begin
 end;
 $$;
 
-revoke all on function public.wallet_json(uuid) from public;
-revoke all on function public.ensure_wallet(uuid) from public;
-revoke all on function public.get_wallet() from public;
-revoke all on function public.claim_daily() from public;
-revoke all on function public.earn_sowas(text) from public;
-revoke all on function public.buy_item(text) from public;
-revoke all on function public.equip_trail(text) from public;
+revoke all on function public.wallet_json(uuid) from public, anon, authenticated;
+revoke all on function public.ensure_wallet(uuid) from public, anon, authenticated;
+revoke all on function public.get_wallet() from public, anon, authenticated;
+revoke all on function public.claim_daily() from public, anon, authenticated;
+revoke all on function public.earn_sowas(text) from public, anon, authenticated;
+revoke all on function public.buy_item(text) from public, anon, authenticated;
+revoke all on function public.equip_trail(text) from public, anon, authenticated;
 grant execute on function public.get_wallet() to authenticated;
 grant execute on function public.claim_daily() to authenticated;
 grant execute on function public.earn_sowas(text) to authenticated;

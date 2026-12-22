@@ -24,12 +24,27 @@ impl Friends {
         serde_json::to_string_pretty(self).unwrap_or_default()
     }
     pub fn from_json(s: &str) -> Friends {
-        serde_json::from_str(s).unwrap_or_default()
+        if s.len() > 256 * 1024 {
+            return Friends::default();
+        }
+        let mut f: Friends = serde_json::from_str(s).unwrap_or_default();
+        f.list.truncate(200);
+        f.list.retain(|fr| {
+            fr.username.len() <= 24
+                && crate::net::resolve_address(&fr.address).is_some()
+        });
+        for fr in &mut f.list {
+            fr.username = crate::model::sanitize_text(&fr.username, 24);
+        }
+        f
     }
     pub fn add(&mut self, username: &str, address: &str) {
-        let username = username.trim().to_string();
+        let username = crate::model::sanitize_text(username.trim(), 24);
         let address = address.trim().to_string();
-        if username.is_empty() || address.is_empty() {
+        if username.is_empty()
+            || crate::net::resolve_address(&address).is_none()
+            || self.list.len() >= 200
+        {
             return;
         }
         if let Some(f) = self

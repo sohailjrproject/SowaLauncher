@@ -8,15 +8,62 @@
 use crate::avatar::Avatar;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 pub const PROTOCOL_VERSION: u32 = 1;
 pub const DEFAULT_PORT: u16 = 7777;
 pub const MAX_PLAYERS: usize = 50;
+/// Wire limits: a peer that never sends '\n' must not grow our memory.
+pub const MAX_LINE_BYTES: usize = 64 * 1024; // hello/state/chat/snapshot
+pub const MAX_WELCOME_BYTES: usize = 20 * 1024 * 1024; // place JSON
+const MAX_PENDING: usize = 64; // half-open connections before Hello
+
+/// Read one newline-delimited message with a hard byte cap.
+/// Returns None on EOF, error, or an over-limit line (disconnect).
+fn read_line_capped(reader: &mut BufReader<TcpStream>, cap: usize) -> Option<String> {
+    let mut buf = Vec::new();
+    let mut limited = reader.by_ref().take((cap + 1) as u64);
+    // read_until via BufRead on the Take adapter
+    match limited.read_until(b'\n', &mut buf) {
+        Ok(0) | Err(_) => None,
+        Ok(_) => {
+            if buf.len() > cap || !buf.ends_with(b"\n") {
+                return None; // over limit or truncated: drop the peer
+            }
+            String::from_utf8(buf).ok()
+        }
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Simple per-connection rate limiter (messages per window).
+struct RateLimit {
+    window_start: Instant,
+    count: u32,
+    max: u32,
+    window: Duration,
+}
+impl RateLimit {
+    fn new(max: u32, window: Duration) -> Self {
+        RateLimit { window_start: Instant::now(), count: 0, max, window }
+    }
+    fn allow(&mut self) -> bool {
+        if self.window_start.elapsed() >= self.window {
+            self.window_start = Instant::now();
+            self.count = 0;
+        }
+        self.count += 1;
+        self.count <= self.max
+    }
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RemotePlayer {
@@ -138,8 +185,7 @@ pub fn query_status(addr: &str) -> Option<(String, usize, usize, String)> {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
     stream.write_all(encode(&Msg::StatusQuery).as_bytes()).ok()?;
     let mut reader = BufReader::new(stream);
-    let mut line = String::new();
-    reader.read_line(&mut line).ok()?;
+    let line = read_line_capped(&mut reader, MAX_LINE_BYTES)?;
     match decode(&line) {
         Some(Msg::StatusReply {
             game,
@@ -184,6 +230,28 @@ pub fn validate_pos(old: [f32; 3], new: [f32; 3]) -> [f32; 3] {
     ]
 }
 
+/// Time-aware movement cap: ~40 studs/s sustained (speed pad/bounce),
+/// plus one 80-stud allowance for teleporters per half second.
+pub fn validate_pos_timed(old: [f32; 3], new: [f32; 3], elapsed_secs: f32) -> [f32; 3] {
+    if !new.iter().all(|v| v.is_finite()) {
+        return old;
+    }
+    let elapsed = if elapsed_secs.is_finite() { elapsed_secs.clamp(0.0, 1.0) } else { 0.0 };
+    let max_step = (40.0 * elapsed + 4.0).min(80.0);
+    let d = [new[0] - old[0], new[1] - old[1], new[2] - old[2]];
+    let dist = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+    let mut p = new;
+    if dist > max_step && dist > 0.0 {
+        let f = max_step / dist;
+        p = [old[0] + d[0] * f, old[1] + d[1] * f, old[2] + d[2] * f];
+    }
+    [
+        p[0].clamp(-500.0, 500.0),
+        p[1].clamp(-50.0, 250.0),
+        p[2].clamp(-500.0, 500.0),
+    ]
+}
+
 struct ServerState {
     players: HashMap<u32, RemotePlayer>,
     writers: HashMap<u32, TcpStream>,
@@ -192,7 +260,7 @@ struct ServerState {
 
 fn broadcast(state: &Arc<Mutex<ServerState>>, msg: &Msg, except: Option<u32>) {
     let line = encode(msg);
-    let mut st = state.lock().unwrap();
+    let mut st = lock(&state);
     let mut dead = Vec::new();
     for (id, w) in st.writers.iter_mut() {
         if Some(*id) == except {
@@ -221,6 +289,8 @@ fn broadcast(state: &Arc<Mutex<ServerState>>, msg: &Msg, except: Option<u32>) {
 /// Start a server on `addr` (e.g. "0.0.0.0:7777" or "127.0.0.1:0").
 /// Returns the actual bound address. Runs in background threads.
 pub fn start_server(addr: &str, place_json: String, host_name: String, game_name: String) -> Result<std::net::SocketAddr, String> {
+    let place_json: Arc<str> = Arc::from(place_json.as_str());
+    let pending = Arc::new(AtomicUsize::new(0));
     let listener = TcpListener::bind(addr).map_err(|e| e.to_string())?;
     let bound = listener.local_addr().map_err(|e| e.to_string())?;
     let state = Arc::new(Mutex::new(ServerState {
@@ -235,7 +305,7 @@ pub fn start_server(addr: &str, place_json: String, host_name: String, game_name
             std::thread::spawn(move || loop {
                 std::thread::sleep(Duration::from_millis(50));
                 let players: Vec<RemotePlayer> = {
-                    let st = state.lock().unwrap();
+                    let st = lock(&state);
                     st.players.values().cloned().collect()
                 };
                 if !players.is_empty() {
@@ -245,29 +315,39 @@ pub fn start_server(addr: &str, place_json: String, host_name: String, game_name
         }
         for stream in listener.incoming() {
             let Ok(stream) = stream else { continue };
+            if pending.fetch_add(1, Ordering::SeqCst) >= MAX_PENDING {
+                pending.fetch_sub(1, Ordering::SeqCst);
+                continue; // drop: too many half-open connections
+            }
             let state = Arc::clone(&state);
-            let place_json = place_json.clone();
+            let place_json = Arc::clone(&place_json);
             let host_name = host_name.clone();
             let game_name = game_name.clone();
-            std::thread::spawn(move || handle_client(stream, state, place_json, host_name, game_name));
+            let pending = Arc::clone(&pending);
+            std::thread::spawn(move || {
+                handle_client(stream, state, &place_json, host_name, game_name);
+                pending.fetch_sub(1, Ordering::SeqCst);
+            });
         }
     });
     Ok(bound)
 }
 
-fn handle_client(stream: TcpStream, state: Arc<Mutex<ServerState>>, place_json: String, host_name: String, game_name: String) {
+fn handle_client(stream: TcpStream, state: Arc<Mutex<ServerState>>, place_json: &str, host_name: String, game_name: String) {
     let _ = stream.set_nodelay(true);
+    // Handshake must complete quickly; writes must not stall broadcast.
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
     let Ok(read_half) = stream.try_clone() else {
         return;
     };
     let mut reader = BufReader::new(read_half);
-    let mut line = String::new();
-    // First message must be Hello.
-    if reader.read_line(&mut line).is_err() {
+    // First message must be Hello (or StatusQuery), size-capped.
+    let Some(line) = read_line_capped(&mut reader, MAX_LINE_BYTES) else {
         return;
-    }
+    };
     if matches!(decode(&line), Some(Msg::StatusQuery)) {
-        let players = state.lock().unwrap().players.len();
+        let players = lock(&state).players.len();
         let mut w = stream;
         let _ = w.write_all(
             encode(&Msg::StatusReply {
@@ -298,11 +378,7 @@ fn handle_client(stream: TcpStream, state: Arc<Mutex<ServerState>>, place_json: 
                 );
                 return;
             }
-            let name: String = username
-                .chars()
-                .filter(|c| !c.is_control())
-                .take(24)
-                .collect();
+            let name = crate::model::sanitize_text(username.trim(), 24);
             (
                 if name.trim().is_empty() {
                     "Player".to_string()
@@ -315,8 +391,8 @@ fn handle_client(stream: TcpStream, state: Arc<Mutex<ServerState>>, place_json: 
         _ => return,
     };
     let id;
-    {
-        let mut st = state.lock().unwrap();
+    let username = {
+        let mut st = lock(&state);
         if st.players.len() >= MAX_PLAYERS {
             drop(st);
             let mut w = stream;
@@ -329,7 +405,16 @@ fn handle_client(stream: TcpStream, state: Arc<Mutex<ServerState>>, place_json: 
             return;
         }
         id = st.next_id;
-        st.next_id += 1;
+        st.next_id = st.next_id.wrapping_add(1).max(1);
+        // No impersonation/duplicates: suffix taken names.
+        let mut username = username;
+        if st.players.values().any(|p| p.username.eq_ignore_ascii_case(&username)) {
+            let mut n = 2;
+            while st.players.values().any(|p| p.username.eq_ignore_ascii_case(&format!("{username} ({n})"))) {
+                n += 1;
+            }
+            username = format!("{username} ({n})");
+        }
         st.players.insert(
             id,
             RemotePlayer {
@@ -351,12 +436,13 @@ fn handle_client(stream: TcpStream, state: Arc<Mutex<ServerState>>, place_json: 
         let _ = w.write_all(
             encode(&Msg::Welcome {
                 id,
-                place_json,
+                place_json: place_json.to_string(),
                 players,
             })
             .as_bytes(),
         );
-    }
+        username
+    };
     broadcast(
         &state,
         &Msg::Notice {
@@ -364,28 +450,32 @@ fn handle_client(stream: TcpStream, state: Arc<Mutex<ServerState>>, place_json: 
         },
         Some(id),
     );
-    // Read loop: State + Chat.
+    // Read loop: State + Chat, size-capped and rate-limited.
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
+    let mut state_limit = RateLimit::new(60, Duration::from_secs(1));
+    let mut chat_limit = RateLimit::new(5, Duration::from_secs(5));
+    let mut last_pos_at = Instant::now().checked_sub(Duration::from_millis(500)).unwrap_or_else(Instant::now);
     loop {
-        line.clear();
-        match reader.read_line(&mut line) {
-            Ok(0) | Err(_) => break,
-            Ok(_) => match decode(&line) {
-                Some(Msg::State {
-                    pos,
-                    yaw,
-                    walk_phase,
-                    on_ground,
-                }) => {
-                    let mut st = state.lock().unwrap();
+        let Some(line) = read_line_capped(&mut reader, MAX_LINE_BYTES) else { break };
+        match decode(&line) {
+            Some(Msg::State { pos, yaw, walk_phase, on_ground }) => {
+                if state_limit.allow() {
+                    let elapsed = last_pos_at.elapsed().as_secs_f32();
+                    last_pos_at = Instant::now();
+                    let mut st = lock(&state);
                     if let Some(p) = st.players.get_mut(&id) {
-                        p.pos = validate_pos(p.pos, pos);
-                        p.yaw = if yaw.is_finite() { yaw } else { p.yaw };
-                        p.walk_phase = walk_phase;
+                        p.pos = validate_pos_timed(p.pos, pos, elapsed);
+                        p.yaw = if yaw.is_finite() { yaw.rem_euclid(std::f32::consts::TAU) } else { p.yaw };
+                        p.walk_phase = if walk_phase.is_finite() { walk_phase.rem_euclid(std::f32::consts::TAU) } else { 0.0 };
                         p.on_ground = on_ground;
                     }
                 }
-                Some(Msg::Chat { text, .. }) => {
-                    let text: String = text.chars().filter(|c| !c.is_control()).take(160).collect();
+            }
+            Some(Msg::Chat { text, .. }) => {
+                if !chat_limit.allow() {
+                    // drop flooded chat
+                } else {
+                let text = crate::model::sanitize_text(&text, 160);
                     if !text.trim().is_empty() {
                         broadcast(
                             &state,
@@ -397,12 +487,12 @@ fn handle_client(stream: TcpStream, state: Arc<Mutex<ServerState>>, place_json: 
                         );
                     }
                 }
-                _ => {}
-            },
+            }
+            _ => {}
         }
     }
     {
-        let mut st = state.lock().unwrap();
+        let mut st = lock(&state);
         st.writers.remove(&id);
         st.players.remove(&id);
     }
@@ -442,6 +532,9 @@ impl Client {
         let mut stream = TcpStream::connect_timeout(&sock_addr, Duration::from_secs(6))
             .map_err(|e| format!("Couldn't connect to {addr}: {e}"))?;
         let _ = stream.set_nodelay(true);
+    // Handshake must complete quickly; writes must not stall broadcast.
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
         let _ = stream.set_read_timeout(Some(Duration::from_secs(6)));
         stream
             .write_all(
@@ -455,10 +548,8 @@ impl Client {
             .map_err(|e| e.to_string())?;
         let read_half = stream.try_clone().map_err(|e| e.to_string())?;
         let mut reader = BufReader::new(read_half);
-        let mut line = String::new();
-        reader
-            .read_line(&mut line)
-            .map_err(|e| format!("Server didn't answer: {e}"))?;
+        let line = read_line_capped(&mut reader, MAX_WELCOME_BYTES)
+            .ok_or_else(|| "Server didn't answer (or sent too much data).".to_string())?;
         let (my_id, place_json, players) = match decode(&line) {
             Some(Msg::Welcome {
                 id,
@@ -469,20 +560,16 @@ impl Client {
             _ => return Err("That server isn't a Sowa server.".into()),
         };
         let _ = stream.set_read_timeout(None);
-        let (tx, rx): (Sender<Msg>, Receiver<Msg>) = channel();
-        std::thread::spawn(move || {
-            let mut line = String::new();
-            loop {
-                line.clear();
-                match reader.read_line(&mut line) {
-                    Ok(0) | Err(_) => break,
-                    Ok(_) => {
-                        if let Some(msg) = decode(&line) {
-                            if tx.send(msg).is_err() {
-                                break;
-                            }
-                        }
-                    }
+        let (tx, rx): (SyncSender<Msg>, Receiver<Msg>) = sync_channel(256);
+        std::thread::spawn(move || loop {
+            let Some(line) = read_line_capped(&mut reader, MAX_LINE_BYTES) else { break };
+            if let Some(msg) = decode(&line) {
+                // Bounded queue: a flooding server drops messages
+                // instead of growing memory / starving the frame loop.
+                match tx.try_send(msg) {
+                    Ok(()) => {}
+                    Err(std::sync::mpsc::TrySendError::Full(_)) => continue,
+                    Err(std::sync::mpsc::TrySendError::Disconnected(_)) => break,
                 }
             }
         });
@@ -533,6 +620,14 @@ mod tests {
             [1.0, 2.0, 3.0]
         );
         assert_eq!(validate_pos([0.0, 3.0, 0.0], [1.0, 3.0, 1.0]), [1.0, 3.0, 1.0]);
+    }
+
+    #[test]
+    fn timed_validation_caps_speed() {
+        // 50ms at 40 studs/s + slack = ~6 studs, not 80 per message.
+        let p = validate_pos_timed([0.0, 3.0, 0.0], [80.0, 3.0, 0.0], 0.05);
+        assert!(p[0] < 7.0, "{}", p[0]);
+        assert_eq!(validate_pos_timed([1.0, 2.0, 3.0], [f32::INFINITY, 0.0, 0.0], 1.0), [1.0, 2.0, 3.0]);
     }
 
     #[test]

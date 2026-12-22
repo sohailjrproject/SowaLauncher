@@ -1,3 +1,15 @@
 /target
 *.sowaplace
 /games
+.env
+.env.*
+session.json
+*.pem
+*.key
+*.p8
+*.p12
+*.mobileprovision
+*.ipa
+ios/xtool/
+*.exe
+.DS_Store

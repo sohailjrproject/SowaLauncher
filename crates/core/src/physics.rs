@@ -123,7 +123,19 @@ pub fn step_player(
     dt: f32,
 ) -> StepEvents {
     let mut ev = StepEvents::default();
-    if p.collected.len() != place.blocks.len() {
+    // Never trust caller dt/wish/t: NaN would poison the player forever.
+    let dt = if dt.is_finite() { dt.clamp(0.0, 0.05) } else { 0.0 };
+    let t = if t.is_finite() { t } else { 0.0 };
+    let wish = [
+        if wish[0].is_finite() { wish[0].clamp(-100.0, 100.0) } else { 0.0 },
+        if wish[1].is_finite() { wish[1].clamp(-100.0, 100.0) } else { 0.0 },
+    ];
+    if !p.facing.is_finite() { p.facing = 0.0; }
+    p.facing = p.facing.rem_euclid(std::f32::consts::TAU);
+    if p.collected.len() != place.blocks.len()
+        || p.opened.len() != place.blocks.len()
+        || p.enemies.len() != place.blocks.len()
+    {
         p.collected = vec![false; place.blocks.len()];
         p.opened = vec![false; place.blocks.len()];
         p.enemies = place
@@ -214,18 +226,14 @@ pub fn step_player(
     if wish[0].abs() > 0.1 || wish[1].abs() > 0.1 {
         // Smoothly turn toward move direction (shortest arc).
         let target = wish[0].atan2(wish[1]);
-        let mut diff = target - p.facing;
-        while diff > std::f32::consts::PI {
-            diff -= std::f32::consts::TAU;
-        }
-        while diff < -std::f32::consts::PI {
-            diff += std::f32::consts::TAU;
-        }
+        let diff = (target - p.facing + std::f32::consts::PI)
+            .rem_euclid(std::f32::consts::TAU)
+            - std::f32::consts::PI;
         p.facing += diff * (1.0 - (-12.0 * dt).exp());
     }
     if p.on_ground && hspeed > 0.4 {
         // Walk swing synced to actual speed.
-        p.walk_phase += dt * (4.0 + hspeed * 1.15);
+        p.walk_phase = (p.walk_phase + dt * (4.0 + hspeed * 1.15)).rem_euclid(std::f32::consts::TAU);
     }
 
     // Axis-separated movement + collision.

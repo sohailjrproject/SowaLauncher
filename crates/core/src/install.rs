@@ -50,6 +50,50 @@ pub fn marker_contents(version: &str) -> String {
     format!("Sowa {version}\nInstalled by the Sowa setup wizard.\n")
 }
 
+/// Refuse dangerous install targets: relative paths, drive roots,
+/// Windows/system folders, and the user's profile/Downloads/Desktop/
+/// Documents roots (uninstall must never be able to wipe those).
+pub fn validate_install_dir(dir: &std::path::Path) -> Result<(), String> {
+    if !dir.is_absolute() {
+        return Err("Install folder must be a full path like C:\\Users\\You\\AppData\\Local\\Programs\\Sowa.".into());
+    }
+    let text = dir.to_string_lossy().replace('/', "\\");
+    let lower = text.to_ascii_lowercase();
+    if lower.contains('"') || lower.contains('%') {
+        return Err("Install folder can't contain quotes or %.".into());
+    }
+    let parts: Vec<&str> = lower.split('\\').filter(|p| !p.is_empty()).collect();
+    if parts.len() < 3 {
+        return Err("Pick a folder inside your user folder, not a drive root.".into());
+    }
+    for bad in ["\\windows", "\\system32", "\\program files", "\\programdata"] {
+        if lower.contains(bad) {
+            return Err("Sowa installs per-user - pick a folder in your user profile instead.".into());
+        }
+    }
+    if let Ok(profile) = std::env::var("USERPROFILE") {
+        let prof = profile.to_ascii_lowercase();
+        for root in ["", "\\downloads", "\\desktop", "\\documents", "\\pictures"] {
+            if lower == format!("{prof}{root}") {
+                return Err("Pick a Sowa folder, not your Downloads/Desktop/Documents folder itself.".into());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn valid_exe_name(name: &str) -> bool {
+    name == "Sowa.exe" || name == "SowaStudios.exe"
+}
+
+/// Absolute path to a Windows system helper (no PATH/CWD search order).
+#[cfg(windows)]
+fn system_tool(rel: &str) -> PathBuf {
+    let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    PathBuf::from(root).join("System32").join(rel)
+}
+
 pub fn installed_exe(exe_name: &str) -> PathBuf {
     install_dir().join(exe_name)
 }
@@ -61,13 +105,15 @@ pub fn wants_uninstall() -> bool {
 
 #[cfg(windows)]
 fn make_shortcut(target: &std::path::Path, link: &std::path::Path) {
+    // Single-quote escape for PowerShell ('' = literal quote).
+    let esc = |p: &std::path::Path| p.display().to_string().replace('\'', "''");
     let script = format!(
         "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{}');$s.TargetPath='{}';$s.WorkingDirectory='{}';$s.Save()",
-        link.display(),
-        target.display(),
-        target.parent().map(|p| p.display().to_string()).unwrap_or_default()
+        esc(link),
+        esc(target),
+        esc(target.parent().unwrap_or(target))
     );
-    let mut cmd = std::process::Command::new("powershell");
+    let mut cmd = std::process::Command::new(system_tool(r"WindowsPowerShell\v1.0\powershell.exe"));
     cmd.args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &script]);
     quiet(&mut cmd);
     let _ = cmd.status();
@@ -75,7 +121,7 @@ fn make_shortcut(target: &std::path::Path, link: &std::path::Path) {
 
 #[cfg(windows)]
 fn reg_add(name: &str, value: &str) {
-    let mut cmd = std::process::Command::new("reg");
+    let mut cmd = std::process::Command::new(system_tool("reg.exe"));
     cmd.args([
             "add",
             r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Sowa",
@@ -108,6 +154,10 @@ pub fn install_to(dir: &std::path::Path, self_name: &str, sibling_name: &str) ->
     }
     #[cfg(windows)]
     {
+        if !valid_exe_name(self_name) || !valid_exe_name(sibling_name) {
+            return Err("Unexpected app file name.".into());
+        }
+        validate_install_dir(dir)?;
         let current = std::env::current_exe().map_err(|e| e.to_string())?;
         let dir = dir.to_path_buf();
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -158,13 +208,13 @@ pub fn install_to(dir: &std::path::Path, self_name: &str, sibling_name: &str) ->
             &format!("\"{}\" --uninstall", dir.join("Sowa.exe").display()),
         );
         // EstimatedSize (KB) + no modify/repair buttons, like real installers.
-        let mut cmd = std::process::Command::new("reg");
+        let mut cmd = std::process::Command::new(system_tool("reg.exe"));
         cmd.args(["add", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Sowa",
                   "/v", "EstimatedSize", "/t", "REG_DWORD", "/d", "9000", "/f"]);
         quiet(&mut cmd);
         let _ = cmd.status();
         for v in ["NoModify", "NoRepair"] {
-            let mut cmd = std::process::Command::new("reg");
+            let mut cmd = std::process::Command::new(system_tool("reg.exe"));
             cmd.args(["add", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Sowa",
                       "/v", v, "/t", "REG_DWORD", "/d", "1", "/f"]);
             quiet(&mut cmd);
@@ -221,7 +271,7 @@ pub fn uninstall() {
                     .join(format!("{label}.lnk")),
             );
         }
-        let mut cmd = std::process::Command::new("reg");
+        let mut cmd = std::process::Command::new(system_tool("reg.exe"));
         cmd.args([
                 "delete",
                 r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Sowa",
@@ -229,18 +279,32 @@ pub fn uninstall() {
             ]);
         quiet(&mut cmd);
         let _ = cmd.status();
-        // Remove the folder this exe actually lives in (custom locations too).
+        // Only ever delete Sowa's own known files, and only from a
+        // folder that carries our install marker. Never recursive:
+        // a portable copy in Downloads must not wipe Downloads.
         let dir = std::env::current_exe()
             .ok()
             .and_then(|e| e.parent().map(|p| p.to_path_buf()))
             .unwrap_or_else(install_dir);
-        let bat = std::env::temp_dir().join("sowa-uninstall.bat");
+        if !dir.join("sowa-installed.txt").exists() || validate_install_dir(&dir).is_err() {
+            return;
+        }
+        if dir.to_string_lossy().contains('"') || dir.to_string_lossy().contains('%') {
+            return;
+        }
+        // Session token goes too (don't leave a logged-in account behind).
+        let _ = std::fs::remove_file(crate::model::sowa_dir().join("session.json"));
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let bat = std::env::temp_dir().join(format!("sowa-uninstall-{nonce:x}-{}.bat", std::process::id()));
+        let d = dir.display();
         let script = format!(
-            "@echo off\r\nping 127.0.0.1 -n 3 >nul\r\nrmdir /s /q \"{}\"\r\ndel \"%~f0\"\r\n",
-            dir.display()
+            "@echo off\r\nping 127.0.0.1 -n 3 >nul\r\ndel /q \"{d}\\Sowa.exe\" \"{d}\\SowaStudios.exe\" \"{d}\\sowa-installed.txt\" >nul 2>&1\r\nrmdir \"{d}\" >nul 2>&1\r\ndel \"%~f0\"\r\n"
         );
         if std::fs::write(&bat, script).is_ok() {
-            let mut cmd = std::process::Command::new("cmd");
+            let mut cmd = std::process::Command::new(system_tool("cmd.exe"));
             cmd.args(["/C", "start", "/min", "", bat.to_str().unwrap_or("")]);
             quiet(&mut cmd);
             let _ = cmd.spawn();

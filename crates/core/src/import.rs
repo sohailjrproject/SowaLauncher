@@ -15,6 +15,9 @@ use std::path::Path;
 pub const MAX_MESH_VERTS: usize = 6000;
 pub const MAX_MESH_TRIS: usize = 12000;
 pub const MAX_IMPORT_BLOCKS: usize = 4000;
+pub const MAX_IMPORT_FILE_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_RAW_VERTS: usize = 2_000_000;
+const MAX_RAW_TRIS: usize = 2_000_000;
 
 #[derive(Clone, Debug, Default)]
 pub struct ImportReport {
@@ -52,6 +55,10 @@ pub fn import_file(path: &Path) -> Result<ImportReport, String> {
         .and_then(|e| e.to_str())
         .unwrap_or("")
         .to_lowercase();
+    let meta = std::fs::metadata(path).map_err(|e| format!("Can't read {}: {e}", path.display()))?;
+    if meta.len() > MAX_IMPORT_FILE_BYTES {
+        return Err("That file is over 64 MB - too big to import.".into());
+    }
     let bytes = std::fs::read(path).map_err(|e| format!("Can't read {}: {e}", path.display()))?;
     let stem = path
         .file_stem()
@@ -71,7 +78,10 @@ pub fn import_file(path: &Path) -> Result<ImportReport, String> {
         "obj" => {
             let text = String::from_utf8_lossy(&bytes);
             let mtl = path.with_extension("mtl");
-            let mtl_text = std::fs::read_to_string(&mtl).ok();
+            let mtl_text = std::fs::metadata(&mtl)
+                .ok()
+                .filter(|m| m.len() <= 4 * 1024 * 1024)
+                .and_then(|_| std::fs::read_to_string(&mtl).ok());
             import_obj(&text, mtl_text.as_deref(), &stem)
         }
         "gltf" => {
@@ -87,8 +97,13 @@ pub fn import_file(path: &Path) -> Result<ImportReport, String> {
 
 /// Merge an import into a place (append; caller snapshots for undo).
 pub fn merge_into(place: &mut Place, report: ImportReport) -> String {
-    let summary = report.summary();
-    place.blocks.extend(report.blocks);
+    let mut summary = report.summary();
+    let room = crate::model::MAX_BLOCKS.saturating_sub(place.blocks.len());
+    if report.blocks.len() > room {
+        summary += &format!(" Place is full - only {room} object(s) added.");
+    }
+    place.blocks.extend(report.blocks.into_iter().take(room));
+    place.validate();
     summary
 }
 
@@ -156,7 +171,7 @@ fn color_from_props(props: &str) -> [u8; 3] {
     if let Some(c) = prop(props, "Color") {
         if let Some(v) = parse_vec3(c) {
             return [
-                (v[0].clamp(0.0, 1.0) * 255.0) as u8,
+                (if v[0].is_finite() { v[0].clamp(0.0, 1.0) } else { 0.5 } * 255.0) as u8,
                 (v[1].clamp(0.0, 1.0) * 255.0) as u8,
                 (v[2].clamp(0.0, 1.0) * 255.0) as u8,
             ];
@@ -180,7 +195,7 @@ pub fn import_roblox_xml(xml: &str, stem: &str) -> ImportReport {
         let class = &rest[..q];
         // properties block for this item (before next nested Item)
         let after = &rest[q..];
-        let props_end = after.find("</Properties>").unwrap_or(after.len().min(4000));
+        let props_end = after.find("</Properties>").unwrap_or(after.len().min(4000)).min(64 * 1024);
         let props = &after[..props_end];
         match class {
             "Script" | "LocalScript" | "ModuleScript" => rep.skipped_scripts += 1,
@@ -209,8 +224,13 @@ pub fn import_roblox_xml(xml: &str, stem: &str) -> ImportReport {
                     size[1].clamp(0.2, 512.0),
                     size[2].clamp(0.2, 512.0),
                 ];
+                for i in 0..3 {
+                    if !b.pos[i].is_finite() { b.pos[i] = 0.0; }
+                    b.pos[i] = b.pos[i].clamp(-1000.0, 1000.0);
+                    if !b.size[i].is_finite() { b.size[i] = 1.0; }
+                }
                 b.color = color_from_props(props);
-                b.rotation = yaw;
+                b.rotation = if yaw.is_finite() { yaw.rem_euclid(360.0) } else { 0.0 };
                 b.shape = match class {
                     "WedgePart" | "CornerWedgePart" => Shape::Wedge,
                     _ => match prop(props, "Shape").and_then(|s| s.trim().parse::<i64>().ok()) {
@@ -223,7 +243,7 @@ pub fn import_roblox_xml(xml: &str, stem: &str) -> ImportReport {
                     b.material = roblox_material(m);
                 }
                 if let Some(t) = prop(props, "Transparency").and_then(|s| s.trim().parse::<f32>().ok()) {
-                    b.transparency = t.clamp(0.0, 1.0);
+                    b.transparency = if t.is_finite() { t.clamp(0.0, 1.0) } else { 0.0 };
                 }
                 if let Some(c) = prop(props, "CanCollide") {
                     b.collide = c.trim() != "false";
@@ -234,7 +254,7 @@ pub fn import_roblox_xml(xml: &str, stem: &str) -> ImportReport {
                 if let Some(n) = prop(props, "Name") {
                     let n = n.trim();
                     if !n.is_empty() {
-                        b.name = n.chars().take(48).collect();
+                        b.name = crate::model::sanitize_text(n, 48);
                     }
                 }
                 rep.blocks.push(b);
@@ -259,7 +279,8 @@ pub fn import_roblox_xml(xml: &str, stem: &str) -> ImportReport {
 fn parse_mtl(text: &str) -> HashMap<String, [u8; 3]> {
     let mut map = HashMap::new();
     let mut cur: Option<String> = None;
-    for line in text.lines() {
+    for line in text.lines().take(100_000) {
+        if map.len() > 4096 { break; }
         let mut it = line.split_whitespace();
         match it.next() {
             Some("newmtl") => cur = it.next().map(|s| s.to_string()),
@@ -270,7 +291,7 @@ fn parse_mtl(text: &str) -> HashMap<String, [u8; 3]> {
                         map.insert(
                             name.clone(),
                             [
-                                (v[0].clamp(0.0, 1.0) * 255.0) as u8,
+                                (if v[0].is_finite() { v[0].clamp(0.0, 1.0) } else { 0.5 } * 255.0) as u8,
                                 (v[1].clamp(0.0, 1.0) * 255.0) as u8,
                                 (v[2].clamp(0.0, 1.0) * 255.0) as u8,
                             ],
@@ -295,7 +316,7 @@ pub fn import_obj(text: &str, mtl: Option<&str>, stem: &str) -> Result<ImportRep
         let line = line.trim();
         if let Some(rest) = line.strip_prefix("v ") {
             let v: Vec<f32> = rest.split_whitespace().filter_map(|s| s.parse().ok()).collect();
-            if v.len() >= 3 {
+            if v.len() >= 3 && verts.len() < MAX_RAW_VERTS && v[..3].iter().all(|x| x.is_finite()) {
                 // Blender Z-up -> Sowa Y-up when exported that way is the
                 // exporter's job; OBJ default in Blender is -Z forward/Y up.
                 verts.push([v[0], v[1], v[2]]);
@@ -321,6 +342,7 @@ pub fn import_obj(text: &str, mtl: Option<&str>, stem: &str) -> Result<ImportRep
         } else if let Some(rest) = line.strip_prefix("f ") {
             let idx: Vec<i64> = rest
                 .split_whitespace()
+                .take(1024)
                 .filter_map(|tok| tok.split('/').next().and_then(|s| s.parse::<i64>().ok()))
                 .collect();
             let resolve = |i: i64| -> Option<u32> {
@@ -338,6 +360,7 @@ pub fn import_obj(text: &str, mtl: Option<&str>, stem: &str) -> Result<ImportRep
                     if let (Some(a), Some(b), Some(c)) =
                         (resolve(idx[0]), resolve(idx[k]), resolve(idx[k + 1]))
                     {
+                        if tris.len() >= MAX_RAW_TRIS { break; }
                         tris.push([a, b, c]);
                         if saw_color {
                             for v in [a, b, c] {
@@ -412,16 +435,44 @@ pub fn import_glb(bytes: &[u8], stem: &str) -> Result<ImportReport, String> {
     while off + 8 <= bytes.len() {
         let len = read_u32(bytes, off) as usize;
         let kind = &bytes[off + 4..off + 8];
-        let data = bytes.get(off + 8..off + 8 + len).unwrap_or(&[]);
+        let Some(end) = off.checked_add(8).and_then(|o| o.checked_add(len)) else { break };
+        if end > bytes.len() { break; }
+        let data = &bytes[off + 8..end];
         match kind {
             b"JSON" => json = Some(String::from_utf8_lossy(data).to_string()),
             b"BIN\0" => bin = Some(data.to_vec()),
             _ => {}
         }
-        off += 8 + len;
+        off = end;
     }
     let json = json.ok_or("GLB has no JSON chunk.")?;
     import_gltf(&json, bin, stem, None)
+}
+
+/// External glTF buffer: only a plain sibling file inside the model
+/// folder. Rejects absolute paths, UNC, URLs and `..` escapes (which
+/// would read arbitrary local files / trigger SMB connections).
+fn read_contained(dir: &Path, uri: &str) -> Vec<u8> {
+    let decoded = uri.replace("%20", " ");
+    if decoded.contains("://") || decoded.starts_with("\\\\") || decoded.starts_with('/') {
+        return Vec::new();
+    }
+    let rel = Path::new(&decoded);
+    if rel.is_absolute()
+        || rel.components().any(|c| matches!(c, std::path::Component::ParentDir | std::path::Component::RootDir | std::path::Component::Prefix(_)))
+    {
+        return Vec::new();
+    }
+    let (Ok(base), Ok(target)) = (dir.canonicalize(), dir.join(rel).canonicalize()) else {
+        return Vec::new();
+    };
+    if !target.starts_with(&base) {
+        return Vec::new();
+    }
+    match std::fs::metadata(&target) {
+        Ok(m) if m.len() <= 32 * 1024 * 1024 => std::fs::read(&target).unwrap_or_default(),
+        _ => Vec::new(),
+    }
 }
 
 pub fn import_gltf(
@@ -435,15 +486,19 @@ pub fn import_gltf(
     // buffers
     let mut buffers: Vec<Vec<u8>> = Vec::new();
     if let Some(arr) = v.get("buffers").and_then(|b| b.as_array()) {
-        for (i, b) in arr.iter().enumerate() {
+        for (i, b) in arr.iter().take(16).enumerate() {
             let uri = b.get("uri").and_then(|u| u.as_str()).unwrap_or("");
             if uri.starts_with("data:") {
                 let b64 = uri.split(',').nth(1).unwrap_or("");
-                buffers.push(b64_decode(b64));
+                if b64.len() > 96 * 1024 * 1024 {
+                    buffers.push(Vec::new());
+                } else {
+                    buffers.push(b64_decode(b64));
+                }
             } else if uri.is_empty() {
                 buffers.push(if i == 0 { bin.clone().unwrap_or_default() } else { Vec::new() });
             } else if let Some(d) = dir {
-                buffers.push(std::fs::read(d.join(uri)).unwrap_or_default());
+                buffers.push(read_contained(d, uri));
             } else {
                 buffers.push(Vec::new());
             }
@@ -510,10 +565,19 @@ pub fn import_gltf(
                 continue;
             };
             let stride = if stride == 0 { 12 } else { stride };
+            // Accessor count is attacker-controlled: it must fit the
+            // actual buffer and the raw caps before we loop.
+            let fits = voff.checked_add(aoff)
+                .and_then(|start| count.checked_mul(stride).and_then(|n| start.checked_add(n)))
+                .map(|end| end <= buf.len() + stride)
+                .unwrap_or(false);
+            if !fits || count > MAX_RAW_VERTS || verts.len() + count > MAX_RAW_VERTS {
+                continue;
+            }
             let base = verts.len() as u32;
             let color = mat_color(prim.get("material").and_then(|x| x.as_u64()).map(|x| x as usize));
             for i in 0..count {
-                let o = voff + aoff + i * stride;
+                let o = voff + aoff + i.saturating_mul(stride);
                 verts.push([read_f32(buf, o), read_f32(buf, o + 4), read_f32(buf, o + 8)]);
                 vcolors.push(color);
             }
@@ -529,12 +593,13 @@ pub fn import_gltf(
                                     _ => buf.get(o).copied().unwrap_or(0) as u32,
                                 }
                             };
+                            let count = count.min(MAX_RAW_TRIS * 3);
                             let mut i = 0;
-                            while i + 2 < count {
+                            while i + 2 < count && tris.len() < MAX_RAW_TRIS {
                                 tris.push([
-                                    base + read_idx(i),
-                                    base + read_idx(i + 1),
-                                    base + read_idx(i + 2),
+                                    base.saturating_add(read_idx(i)),
+                                    base.saturating_add(read_idx(i + 1)),
+                                    base.saturating_add(read_idx(i + 2)),
                                 ]);
                                 i += 3;
                             }
@@ -543,7 +608,7 @@ pub fn import_gltf(
                 }
                 None => {
                     let mut i = 0;
-                    while i + 2 < count {
+                    while i + 2 < count && tris.len() < MAX_RAW_TRIS {
                         tris.push([base + i as u32, base + i as u32 + 1, base + i as u32 + 2]);
                         i += 3;
                     }
@@ -566,6 +631,12 @@ fn mesh_report(
     stem: &str,
 ) -> ImportReport {
     let mut notes = Vec::new();
+    for v in verts.iter_mut() {
+        for c in v.iter_mut() {
+            if !c.is_finite() { *c = 0.0; }
+            *c = c.clamp(-100_000.0, 100_000.0);
+        }
+    }
     // Simplify: stride-sample triangles when over cap (keeps silhouette
     // roughly, honest note). Then compact unused verts.
     if tris.len() > MAX_MESH_TRIS {
@@ -577,13 +648,10 @@ fn mesh_report(
     let mut remap = vec![u32::MAX; verts.len()];
     let mut nv: Vec<[f32; 3]> = Vec::new();
     let mut nc: Vec<[u8; 3]> = Vec::new();
+    tris.retain(|t| t.iter().all(|&i| (i as usize) < verts.len()));
     for t in tris.iter_mut() {
         for idx in t.iter_mut() {
             let old = *idx as usize;
-            if old >= verts.len() {
-                *idx = 0;
-                continue;
-            }
             if remap[old] == u32::MAX {
                 remap[old] = nv.len() as u32;
                 nv.push(verts[old]);
@@ -598,10 +666,14 @@ fn mesh_report(
     colors = nc;
     if verts.len() > MAX_MESH_VERTS {
         notes.push(format!(
-            "Mesh has {} verts (over {} cap) - kept, may be heavy in place JSON.",
+            "Mesh simplified from {} verts to the {} cap.",
             verts.len(),
             MAX_MESH_VERTS
         ));
+        // Hard-enforce the cap: keep only tris whose verts fit.
+        verts.truncate(MAX_MESH_VERTS);
+        colors.truncate(MAX_MESH_VERTS);
+        tris.retain(|t| t.iter().all(|&i| (i as usize) < MAX_MESH_VERTS));
     }
     // center + scale to a friendly size (max dimension ~8 studs if huge/tiny)
     let (mut mn, mut mx) = ([f32::MAX; 3], [f32::MIN; 3]);
@@ -751,5 +823,20 @@ mod tests {
         let m = r.blocks[0].mesh.as_ref().unwrap();
         assert_eq!(m.tris.len(), 1);
         assert_eq!(m.colors[0], [0, 255, 0]);
+    }
+    #[test]
+    fn gltf_traversal_and_huge_count_rejected() {
+        // External buffer escaping the model folder must read nothing.
+        let dir = std::env::temp_dir();
+        assert!(read_contained(&dir, "../../etc/passwd").is_empty());
+        assert!(read_contained(&dir, "/etc/passwd").is_empty());
+        assert!(read_contained(&dir, "\\\\evil\\share\\x.bin").is_empty());
+        // Accessor count far beyond the buffer: no OOM, clean error.
+        let json = r#"{"asset":{"version":"2.0"},
+          "buffers":[{"uri":"data:application/octet-stream;base64,AAAA","byteLength":3}],
+          "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":3}],
+          "accessors":[{"bufferView":0,"componentType":5126,"count":4000000000,"type":"VEC3"}],
+          "meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}]}"#;
+        assert!(import_gltf(json, None, "Evil", None).is_err());
     }
 }

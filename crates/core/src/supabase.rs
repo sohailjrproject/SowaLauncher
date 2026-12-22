@@ -23,6 +23,11 @@ pub fn valid_username(u: &str) -> bool {
     let u = u.trim();
     (3..=20).contains(&u.len())
         && u.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        && !matches!(
+            u.to_ascii_lowercase().as_str(),
+            "admin" | "administrator" | "sowa" | "sowastudios" | "moderator" | "mod"
+                | "support" | "official" | "system" | "root" | "roblox"
+        )
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -40,8 +45,26 @@ fn session_path() -> PathBuf {
 pub fn save_session(s: &Session) {
     let _ = std::fs::create_dir_all(sowa_dir());
     if let Ok(j) = serde_json::to_string_pretty(s) {
-        let _ = std::fs::write(session_path(), j);
+        // Atomic write (temp + rename) so Player/Studio refreshing at
+        // the same time can't leave a half-written token file.
+        let tmp = sowa_dir().join(format!("session.json.tmp-{}", std::process::id()));
+        if std::fs::write(&tmp, &j).is_ok() {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+            }
+            let _ = std::fs::rename(&tmp, session_path());
+        }
     }
+}
+
+/// IDs interpolated into PostgREST queries must be plain UUIDs.
+pub fn valid_uuid(id: &str) -> bool {
+    id.len() == 36
+        && id.chars().enumerate().all(|(i, c)| {
+            if matches!(i, 8 | 13 | 18 | 23) { c == '-' } else { c.is_ascii_hexdigit() }
+        })
 }
 
 pub fn load_session() -> Option<Session> {
@@ -58,6 +81,14 @@ pub fn clear_session() {
 }
 
 // ---------- HTTP plumbing ----------
+
+fn read_capped(resp: ureq::Response) -> String {
+    use std::io::Read;
+    let mut buf = Vec::new();
+    // Place JSON can be a few MB; 20 MB hard cap stops OOM from a bad endpoint.
+    let _ = resp.into_reader().take(20 * 1024 * 1024).read_to_end(&mut buf);
+    String::from_utf8_lossy(&buf).into_owned()
+}
 
 fn agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
@@ -91,11 +122,11 @@ fn call(
     match result {
         Ok(resp) => {
             let status = resp.status();
-            let text = resp.into_string().unwrap_or_default();
+            let text = read_capped(resp);
             Ok((status, serde_json::from_str(&text).unwrap_or(Value::Null)))
         }
         Err(ureq::Error::Status(status, resp)) => {
-            let text = resp.into_string().unwrap_or_default();
+            let text = read_capped(resp);
             Ok((status, serde_json::from_str(&text).unwrap_or(Value::Null)))
         }
         Err(_) => Err("Can't reach Sowa servers - check your internet and try again.".into()),
@@ -116,15 +147,15 @@ pub fn error_message(status: u16, v: &Value) -> String {
     } else if low.contains("invalid login") || low.contains("invalid credentials") {
         "Wrong username or password.".into()
     } else if low.contains("password") && (low.contains("least") || low.contains("short")) {
-        "Password too short - use at least 6 characters.".into()
+        "Password too short - use at least 8 characters.".into()
     } else if status == 409 {
         "Already friends or request pending.".into()
     } else if status == 401 || status == 403 {
         "Session expired - log in again.".into()
-    } else if raw.is_empty() {
-        format!("Server error ({status}). Try again.")
     } else {
-        raw.to_string()
+        // Never surface raw server/PostgREST detail (schema/policy leakage).
+        let _ = raw;
+        format!("Server error ({status}). Try again.")
     }
 }
 
@@ -156,8 +187,11 @@ pub fn signup(username: &str, password: &str) -> Result<Session, String> {
     if !valid_username(username) {
         return Err("Username must be 3-20 letters, numbers or _.".into());
     }
-    if password.len() < 6 {
-        return Err("Password too short - use at least 6 characters.".into());
+    if password.len() < 8 {
+        return Err("Password too short - use at least 8 characters.".into());
+    }
+    if password.len() > 128 {
+        return Err("Password too long - use at most 128 characters.".into());
     }
     let (status, v) = call(
         "POST",
@@ -179,6 +213,9 @@ pub fn signup(username: &str, password: &str) -> Result<Session, String> {
 }
 
 pub fn login(username: &str, password: &str) -> Result<Session, String> {
+    if !valid_username(username) || password.is_empty() || password.len() > 128 {
+        return Err("Wrong username or password.".into());
+    }
     let username = username.trim();
     let (status, v) = call(
         "POST",
@@ -341,7 +378,7 @@ pub fn is_fresh(updated_at: &str, now: i64) -> bool {
 
 pub fn fetch_friends(s: &Session) -> Result<FriendsData, String> {
     let path = format!(
-        "/rest/v1/friendships?or=(requester.eq.{0},addressee.eq.{0})&select=requester,addressee,status",
+        "/rest/v1/friendships?or=(requester.eq.{0},addressee.eq.{0})&select=requester,addressee,status&limit=500",
         s.user_id
     );
     let (status, v) = call("GET", &path, None, Some(&s.access_token), None)?;
@@ -554,12 +591,11 @@ pub fn fetch_online_games(s: &Session) -> Result<Vec<OnlineGame>, String> {
                 .filter_map(|g| {
                     Some(OnlineGame {
                         id: g.get("id")?.as_str()?.to_string(),
-                        name: g.get("name")?.as_str()?.to_string(),
-                        description: g
-                            .get("description")
-                            .and_then(|x| x.as_str())
-                            .unwrap_or("")
-                            .to_string(),
+                        name: crate::model::sanitize_text(g.get("name")?.as_str()?, 64),
+                        description: crate::model::sanitize_text(
+                            g.get("description").and_then(|x| x.as_str()).unwrap_or(""),
+                            256,
+                        ),
                         plays: g.get("plays").and_then(|x| x.as_i64()).unwrap_or(0),
                         creator: g
                             .get("profiles")
@@ -576,6 +612,9 @@ pub fn fetch_online_games(s: &Session) -> Result<Vec<OnlineGame>, String> {
 
 /// Download place JSON for an online game; also counts the play.
 pub fn download_game(s: &Session, game_id: &str) -> Result<String, String> {
+    if !valid_uuid(game_id) {
+        return Err("Bad game id.".into());
+    }
     let path = format!("/rest/v1/games?id=eq.{game_id}&select=id,name,place_json");
     let (status, v) = call("GET", &path, None, Some(&s.access_token), None)?;
     if status >= 300 {
@@ -596,7 +635,11 @@ pub fn download_game(s: &Session, game_id: &str) -> Result<String, String> {
         Some(&s.access_token),
         None,
     );
-    Ok(place.to_string())
+    let text = place.to_string();
+    if text.len() > crate::model::MAX_PLACE_JSON_BYTES {
+        return Err("That game is too big to load.".into());
+    }
+    Ok(text)
 }
 
 pub fn publish_game_online(
@@ -605,8 +648,19 @@ pub fn publish_game_online(
     description: &str,
     place_json: &str,
 ) -> Result<String, String> {
-    let place: Value =
-        serde_json::from_str(place_json).map_err(|e| format!("Bad place data: {e}"))?;
+    if place_json.len() > crate::model::MAX_PLACE_JSON_BYTES {
+        return Err("Game is too big to publish (over 16 MB).".into());
+    }
+    let name = crate::model::sanitize_text(name, 48);
+    let description = crate::model::sanitize_text(description, 256);
+    if name.trim().is_empty() {
+        return Err("Give your game a name first.".into());
+    }
+    // Re-validate/sanitize the place itself before it reaches others.
+    let mut parsed = crate::model::Place::from_json(place_json)?;
+    parsed.name = name.clone();
+    parsed.description = description.clone();
+    let place: Value = serde_json::from_str(&parsed.to_json()).unwrap_or(Value::Null);
     let (status, v) = call(
         "POST",
         "/rest/v1/games",
@@ -645,7 +699,7 @@ pub struct LiveServer {
 pub fn fetch_servers(s: &Session) -> Result<Vec<LiveServer>, String> {
     let (status, v) = call(
         "GET",
-        "/rest/v1/servers_live?select=id,address,player_count,max_players,games(name),profiles!servers_host_fkey(username)&order=player_count.desc",
+        "/rest/v1/servers_live?select=id,address,player_count,max_players,games(name),profiles!servers_host_fkey(username)&order=player_count.desc&limit=100",
         None,
         Some(&s.access_token),
         None,
@@ -659,8 +713,13 @@ pub fn fetch_servers(s: &Session) -> Result<Vec<LiveServer>, String> {
                 .filter_map(|r| {
                     Some(LiveServer {
                         id: r.get("id")?.as_str()?.to_string(),
-                        address: r.get("address")?.as_str()?.to_string(),
-                        player_count: r.get("player_count").and_then(|x| x.as_i64()).unwrap_or(0),
+                        address: {
+                            let a = r.get("address")?.as_str()?;
+                            // Only plain IP:port may be connected to.
+                            if a.parse::<std::net::SocketAddr>().is_err() { return None; }
+                            a.to_string()
+                        },
+                        player_count: r.get("player_count").and_then(|x| x.as_i64()).unwrap_or(0).clamp(0, 50),
                         max_players: r.get("max_players").and_then(|x| x.as_i64()).unwrap_or(50),
                         game_name: r
                             .get("games")
@@ -687,6 +746,10 @@ pub fn register_server(
     address: &str,
     player_count: i64,
 ) -> Result<String, String> {
+    if address.parse::<std::net::SocketAddr>().is_err() {
+        return Err("Bad server address.".into());
+    }
+    let player_count = player_count.clamp(0, 50);
     let (status, v) = call(
         "POST",
         "/rest/v1/servers",
@@ -712,6 +775,8 @@ pub fn register_server(
 }
 
 pub fn heartbeat_server(s: &Session, server_id: &str, player_count: i64) {
+    if !valid_uuid(server_id) { return; }
+    let player_count = player_count.clamp(0, 50);
     let path = format!("/rest/v1/servers?id=eq.{server_id}");
     let _ = call(
         "PATCH",
@@ -723,15 +788,18 @@ pub fn heartbeat_server(s: &Session, server_id: &str, player_count: i64) {
 }
 
 pub fn unregister_server(s: &Session, server_id: &str) {
+    if !valid_uuid(server_id) { return; }
     let path = format!("/rest/v1/servers?id=eq.{server_id}");
     let _ = call("DELETE", &path, None, Some(&s.access_token), None);
 }
 
 fn urlencode(s: &str) -> String {
-    s.chars()
-        .map(|c| match c {
-            'A'..='Z' | 'a'..='z' | '0'..='9' | '-' | '_' | '.' | '~' => c.to_string(),
-            _ => format!("%{:02X}", c as u32),
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
         })
         .collect()
 }
