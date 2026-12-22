@@ -84,9 +84,9 @@ struct HomeView: View {
         Button { tab = id } label: {
             Image(systemName: name)
                 .font(.system(size: 20))
-                .foregroundStyle(tab == id ? Color(red: 0.42, green: 0.30, blue: 0.94) : .secondary)
+                .foregroundStyle(tab == id ? Color.primary : .secondary)
                 .frame(width: 40, height: 44)
-                .background(tab == id ? Color(red: 0.49, green: 0.36, blue: 1.0).opacity(0.14) : .clear)
+                .background(tab == id ? Color.primary.opacity(0.10) : .clear)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
         }
     }
@@ -131,8 +131,8 @@ struct HomeView: View {
                             if f.status == "in_game" {
                                 Text("Join").font(.caption2).bold()
                                     .padding(.horizontal, 12).padding(.vertical, 4)
-                                    .background(Color(red: 0.42, green: 0.30, blue: 0.94))
-                                    .foregroundStyle(.white).clipShape(Capsule())
+                                    .background(Color(red: 0.86, green: 0.96, blue: 0.79))
+                                    .foregroundStyle(Color(red: 0.06, green: 0.08, blue: 0.05)).clipShape(Capsule())
                             }
                         }
                         .frame(width: 76)
@@ -201,8 +201,8 @@ struct GameArt: View {
     var body: some View {
         let hash = name.unicodeScalars.reduce(2166136261 as UInt32) { ($0 ^ $1.value) &* 16777619 }
         let palettes: [(Color, Color)] = [
-            (.purple, .pink), (.orange, .yellow), (.blue, .teal),
-            (.indigo, .purple), (.teal, .green),
+            (.green, .mint), (.orange, .yellow), (.blue, .teal),
+            (.pink, .orange), (.teal, .green),
         ]
         let (c1, c2) = palettes[Int(hash % 5)]
         ZStack {
@@ -259,7 +259,7 @@ struct DetailView: View {
                         .padding(.vertical, 8)
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(Color(red: 0, green: 0.48, blue: 0.30))
+                .tint(Color(red: 0.77, green: 0.91, blue: 0.66))
                 Text("Description").font(.title3.bold())
                 Text(game.description ?? "No description yet.").foregroundStyle(.secondary)
                 Text("Servers").font(.title3.bold())

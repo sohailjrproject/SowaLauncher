@@ -9,18 +9,18 @@ const DESCRIPTION: &str = "Sowa Studios - build blocky games";
 #[allow(dead_code)]
 const FILENAME: &str = "SowaStudios.exe";
 #[allow(dead_code)]
-const ACCENT: [u8; 3] = [45, 212, 191];
+const ACCENT: [u8; 3] = [220, 244, 202]; // pistachio
 
 
 #[cfg(windows)]
 fn write_ico(path: &std::path::Path, accent: [u8; 3]) {
-    // 64x64 32bpp ICO (BMP/DIB payload), drawn in code: navy rounded
-    // square, accent block, white "S" pixels.
+    // 64x64 32bpp ICO (BMP/DIB payload), drawn in code: black rounded
+    // square, pistachio block, near-black "S" pixels.
     const N: usize = 64;
     let mut px = vec![[0u8; 4]; N * N]; // BGRA, top-down
-    let navy = [46u8, 24, 16, 255];
+    let navy = [0u8, 0, 0, 255]; // pure black (BGRA)
     let acc = [accent[2], accent[1], accent[0], 255];
-    let white = [255u8, 255, 255, 255];
+    let white = [13u8, 20, 16, 255]; // near-black S (BGRA)
     // 5x7 "S" bitmap
     let s_map = [
         "01110", "10001", "10000", "01110", "00001", "10001", "01110",

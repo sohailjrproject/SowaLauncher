@@ -90,8 +90,8 @@ pub fn demo_place() -> Place {
     p.blocks.push(b(Kind::Teleporter, [-5.0, 0.2, 5.0], [3.0, 0.4, 3.0], [168, 85, 247]));
     p.blocks.push(b(Kind::Teleporter, [-3.0, 9.2, -63.0], [3.0, 0.4, 3.0], [168, 85, 247]));
     p.blocks.push(b(Kind::Goal, [0.0, 11.0, -62.0], [2.0, 4.0, 2.0], [251, 146, 60]));
-    // v0.6: imported-mesh showcase (indigo crystal, like a Blender import)
-    let mut crystal = b(Kind::Mesh, [-5.5, 2.2, -4.0], [2.0, 4.4, 2.0], [113, 112, 255]);
+    // imported-mesh showcase (pistachio crystal, like a Blender import)
+    let mut crystal = b(Kind::Mesh, [-5.5, 2.2, -4.0], [2.0, 4.4, 2.0], [196, 232, 168]);
     crystal.name = "Sowa Crystal (imported mesh)".into();
     crystal.mesh = Some(MeshData {
         verts: vec![
@@ -102,7 +102,7 @@ pub fn demo_place() -> Place {
             [0, 1, 2], [0, 2, 3], [0, 3, 4], [0, 4, 1],
             [5, 2, 1], [5, 3, 2], [5, 4, 3], [5, 1, 4],
         ],
-        colors: vec![[140, 140, 255]; 6],
+        colors: vec![[220, 244, 202]; 6],
     });
     crystal.collide = false;
     p.blocks.push(crystal);

@@ -21,16 +21,16 @@ struct RootView: View {
     }
 }
 
-/// Original Sowa logo: violet rounded cube + white S (drawn, no assets).
+/// Original Sowa logo: pistachio rounded square + near-black S (drawn, no assets).
 struct LogoView: View {
     var size: CGFloat = 40
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: size * 0.26)
-                .fill(Color(red: 0.49, green: 0.36, blue: 1.0))
+                .fill(Color(red: 0.86, green: 0.96, blue: 0.79))
             Text("S")
                 .font(.system(size: size * 0.62, weight: .bold))
-                .foregroundStyle(.white)
+                .foregroundStyle(Color(red: 0.06, green: 0.08, blue: 0.05))
                 .offset(y: size * 0.06)
         }
         .frame(width: size, height: size)

@@ -173,10 +173,46 @@ Lua scripting is the next milestone.
 - No scripting yet — game logic comes from the special block types.
 - Windows-first; the code also builds on Linux/macOS.
 
-UI font: Liberation Sans (SIL Open Font License), embedded.
+UI font: Inter (SIL Open Font License), embedded.
 QA: `Sowa --screenshot <state> <path.png>` / `SowaStudios --screenshot <state> <path.png>` renders one state and exits (used for screenshot QA).
 
-## v0.6 — Linear-grade design, Sowas, 3D import
+## v0.7 — Liner-style design correction
+
+The v0.6 look was based on the wrong reference. v0.7 adopts the design
+language of the **Liner** music app (original Sowa logo, names and art
+only — nothing copied from Liner):
+
+- **Pure black canvas** with content in a **floating rounded panel**
+  (#0a0a0a, black gutter), a **slim icon rail** on black (logo top, nav
+  icons, small square recent-game thumbs, avatar pinned bottom; active
+  nav = filled dark rounded square with a white icon).
+- **Floating bottom player-bar** in both apps: profile + Sowas balance
+  left, a **big pistachio circular Play/Continue button** in the center
+  (Studios: Output/status left, Play circle center, red Stop circle in
+  playtest), bell/settings/log-out icon actions right.
+- **Pistachio accent** (#dcf4ca / #c4e8a8) everywhere the indigo used to
+  be: primary buttons are pistachio pills with near-black text,
+  secondary buttons are glassy white, text is white / 70% / 45%,
+  surfaces #141414 / #1a1a1a with white-8% borders. The Sowa S mark is
+  recolored pistachio-on-black (window + exe icons regenerated).
+- **Huge two-tone headings** (first word white, second pistachio):
+  "Your Games", "Sowa Shop", "Live Servers"… Home hero has a soft
+  radial glow + procedural **halftone-dot art**; generated game art gets
+  a halftone-dot overlay; square cover art with radius 12, bold title
+  and gray stats under, hover lift/brighten.
+- **Game page like an album page:** color-washed gradient header derived
+  from the game art fading to black, square art left, huge title, meta
+  line (creator · stats · playing now), pistachio Play pill + glass
+  buttons, servers as track-like rows (index, name, right-aligned
+  player count).
+- **Studios** keeps its exact layout/functionality in floating rounded
+  panels (ribbon, toolbox, rounded viewport frame, explorer/properties,
+  bottom bar) with pistachio primary Play and two-tone headings.
+- All v0.6 features kept: Sowas/shop (Indigo items renamed Pistachio,
+  same ids so owned items carry over), 3D import (.rbxlx/.obj/.gltf),
+  Ctrl+K palette, friends, multiplayer, installer, accounts.
+
+## v0.6 — Sowas, 3D import (design superseded by v0.7)
 
 - **Design:** near-black canvas, hairline borders, indigo accent, Inter type,
   dense calm rows, **Ctrl+K command palette** in both apps (type to filter,

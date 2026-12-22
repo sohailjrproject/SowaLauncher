@@ -153,14 +153,19 @@ fn draw_game_card(x: f32, y: f32, w: f32, d: &DetailGame, players: i64) -> bool 
         Some(p) => ui::place_thumb(x, y - lift, w, w, p),
         None => ui::game_art_cached(x, y - lift, w, w, &d.name),
     }
+    if hov {
+        ui::rounded(x, y - lift, w, w, 12.0, Color::new(1.0, 1.0, 1.0, 0.07));
+        draw_circle(x + w - 24.0, y - lift + w - 24.0, 17.0, ui::ACCENT);
+        ui::icon(ui::IconKind::Play, x + w - 22.0, y - lift + w - 24.0, 17.0, ui::ON_ACCENT);
+    }
     // title (up to 2 lines, truncated)
     let mut title = d.name.clone();
-    while title.len() > 4 && ui::text_width(&title, 15.0) > w * 1.9 {
+    while title.len() > 4 && ui::text_width(&title, 16.0) > w * 1.9 {
         title.pop();
     }
     let mut line1 = title.clone();
     let mut line2 = String::new();
-    if ui::text_width(&title, 15.0) > w {
+    if ui::text_width(&title, 16.0) > w {
         let mut cut = title.len();
         while cut > 1 && ui::text_width(&title[..cut], 15.0) > w {
             cut -= 1;
@@ -169,9 +174,9 @@ fn draw_game_card(x: f32, y: f32, w: f32, d: &DetailGame, players: i64) -> bool 
         line1 = title[..cut].trim_end().to_string();
         line2 = title[cut..].trim_start().to_string();
     }
-    ui::label(x + 2.0, y + w + 20.0, &line1, 15.0, ui::L_TEXT);
+    ui::label(x + 2.0, y + w + 21.0, &line1, 16.0, ui::TEXT);
     if !line2.is_empty() {
-        ui::label(x + 2.0, y + w + 38.0, &line2, 15.0, ui::L_TEXT);
+        ui::label(x + 2.0, y + w + 39.0, &line2, 16.0, ui::TEXT);
     }
     let sy = y + w + if line2.is_empty() { 40.0 } else { 56.0 };
     ui::icon(ui::IconKind::Play, x + 9.0, sy - 5.0, 15.0, ui::L_MUTED);
@@ -182,6 +187,122 @@ fn draw_game_card(x: f32, y: f32, w: f32, d: &DetailGame, players: i64) -> bool 
         ui::label(px + 11.0, sy, &players.to_string(), 13.0, ui::L_MUTED);
     }
     ui::click_in(x, y, w, w + 52.0)
+}
+
+enum RailAction {
+    Nav(i32),
+    Thumb(usize),
+    Avatar,
+}
+
+enum BarAction {
+    None,
+    Primary,
+    Friends,
+    Shop,
+    HowTo,
+    Logout,
+}
+
+/// Slim icon rail on pure black: pistachio logo top, nav icons, small
+/// square recent-game thumbs, avatar pinned at the bottom.
+fn draw_rail(active: i32, avatar: &Avatar, thumbs: &[DetailGame], sh: f32) -> Option<RailAction> {
+    ui::logo(14.0, 14.0, 36.0);
+    if ui::click_in(8.0, 8.0, 48.0, 48.0) {
+        return Some(RailAction::Nav(0));
+    }
+    let rail: [(ui::IconKind, i32); 8] = [
+        (ui::IconKind::Home, 0),
+        (ui::IconKind::Compass, 1),
+        (ui::IconKind::Grid, 2),
+        (ui::IconKind::Server, 3),
+        (ui::IconKind::Friends, 4),
+        (ui::IconKind::Avatar, 5),
+        (ui::IconKind::Coin, 7),
+        (ui::IconKind::Gamepad, 6),
+    ];
+    for (i, (kind, id)) in rail.iter().enumerate() {
+        let cy = 92.0 + i as f32 * 52.0;
+        if ui::rail_button(32.0, cy, *kind, active == *id) {
+            return Some(RailAction::Nav(*id));
+        }
+    }
+    // small square thumbs of recently played games
+    let mut ty = 500.0;
+    if !thumbs.is_empty() && ty < sh - 130.0 {
+        ui::rounded(20.0, ty - 12.0, 24.0, 2.0, 1.0, ui::BORDER);
+        for (i, d) in thumbs.iter().take(3).enumerate() {
+            if ty + 40.0 > sh - 76.0 {
+                break;
+            }
+            match &d.place {
+                Some(p) => ui::place_thumb(14.0, ty, 36.0, 36.0, p),
+                None => ui::game_art_cached(14.0, ty, 36.0, 36.0, &d.name),
+            }
+            if ui::click_in(14.0, ty, 36.0, 36.0) {
+                return Some(RailAction::Thumb(i));
+            }
+            ty += 46.0;
+        }
+    }
+    ui::avatar_tile(14.0, sh - 52.0, 36.0, avatar, Some(true));
+    if ui::click_in(14.0, sh - 52.0, 36.0, 36.0) {
+        return Some(RailAction::Avatar);
+    }
+    None
+}
+
+/// Floating bottom player-bar: profile + Sowas balance left, big
+/// pistachio circular Play/Continue center, icon actions right.
+fn draw_bottom_bar(
+    sw: f32,
+    sh: f32,
+    avatar: &Avatar,
+    username: &str,
+    balance: i64,
+    center_title: &str,
+    center_sub: &str,
+    incoming: usize,
+) -> BarAction {
+    let (bx, by, bw, bh) = (72.0, sh - 74.0, sw - 82.0, 64.0);
+    ui::bottom_bar(bx, by, bw, bh);
+    ui::avatar_tile(bx + 12.0, by + 10.0, 44.0, avatar, Some(true));
+    ui::label(bx + 68.0, by + 28.0, username, 17.0, ui::TEXT);
+    ui::coin_icon(bx + 76.0, by + 45.0, 8.0);
+    ui::label(bx + 90.0, by + 51.0, &format!("{balance} Sowas"), 14.0, ui::MUTED);
+    if ui::click_in(bx + 8.0, by + 6.0, 210.0, 52.0) {
+        return BarAction::Shop;
+    }
+    // center primary
+    let cx = sw / 2.0;
+    if ui::circle_primary(cx, by + 32.0, 26.0, ui::IconKind::Play) {
+        return BarAction::Primary;
+    }
+    let mut title = center_title.to_string();
+    while title.len() > 4 && ui::text_width(&title, 16.0) > 190.0 {
+        title.pop();
+    }
+    ui::label(cx + 40.0, by + 28.0, &title, 16.0, ui::TEXT);
+    ui::label(cx + 40.0, by + 49.0, center_sub, 13.0, ui::MUTED);
+    if ui::click_in(cx + 36.0, by + 8.0, 200.0, 48.0) {
+        return BarAction::Primary;
+    }
+    // right icon actions
+    let right = bx + bw;
+    if ui::circle_glass(right - 196.0, by + 32.0, 20.0, ui::IconKind::Bell, false) {
+        return BarAction::Friends;
+    }
+    if incoming > 0 {
+        draw_circle(right - 182.0, by + 18.0, 9.0, Color::new(0.88, 0.20, 0.20, 1.0));
+        ui::centered(right - 182.0, by + 22.5, &incoming.to_string(), 12.0, WHITE);
+    }
+    if ui::circle_glass(right - 148.0, by + 32.0, 20.0, ui::IconKind::Gear, false) {
+        return BarAction::HowTo;
+    }
+    if ui::button_light(right - 118.0, by + 14.0, 102.0, 36.0, "Log out", false) {
+        return BarAction::Logout;
+    }
+    BarAction::None
 }
 
 struct Game {
@@ -457,7 +578,7 @@ async fn main() {
     ];
     let mut recent_names: Vec<String> = load_recent();
     let mut recent_timer = 0.0f32;
-    // --- Sowas wallet / shop / palette (v0.6) ---
+    // --- Sowas wallet / shop / palette ---
     let mut wallet: Wallet = wallet::load_wallet();
     let mut wallet_server = false; // true once currency.sql migration answers
     let mut wallet_rx: Option<Receiver<Result<supabase::ServerWallet, String>>> = None;
@@ -804,18 +925,20 @@ async fn main() {
         match screen {
             Screen::Setup => {
                 // Real installer wizard: Welcome -> Location -> Installing -> Finish.
-                clear_background(ui::L_BG);
+                clear_background(ui::BG);
                 let cx = screen_width() / 2.0;
                 let cy = screen_height() / 2.0;
+                ui::glow(cx, cy - 120.0, 340.0, ui::ACCENT2);
+                ui::halftone(cx + 430.0, cy - 190.0, 150.0, 90.0, ui::ACCENT);
                 ui::panel_light(cx - 320.0, cy - 250.0, 640.0, 500.0);
                 ui::logo(cx - 288.0, cy - 218.0, 52.0);
-                ui::label(cx - 220.0, cy - 188.0, "Sowa Setup", 30.0, ui::L_TEXT);
+                ui::heading2(cx - 220.0, cy - 188.0, "Sowa", "Setup", 30.0);
                 ui::label(cx - 220.0, cy - 162.0, "Play games with friends. Build your own in Sowa Studios.", 16.0, ui::L_MUTED);
                 // step dots
                 for i in 0..4 {
                     let dx = cx - 66.0 + i as f32 * 44.0;
                     draw_circle(dx, cy - 128.0, 9.0, if i <= setup_step { ui::ACCENT } else { ui::L_BORDER });
-                    ui::centered(dx, cy - 123.0, &(i + 1).to_string(), 13.0, WHITE);
+                    ui::centered(dx, cy - 123.0, &(i + 1).to_string(), 13.0, if i <= setup_step { ui::ON_ACCENT } else { ui::MUTED });
                     if i < 3 {
                         draw_rectangle(dx + 11.0, cy - 130.0, 22.0, 3.0, ui::L_BORDER);
                     }
@@ -845,7 +968,8 @@ async fn main() {
                 }
                 match setup_step {
                     0 => {
-                        ui::game_art_cached(cx - 272.0, cy - 104.0, 544.0, 210.0, "Sky Hop Demo");
+                        ui::game_art(cx - 272.0, cy - 104.0, 544.0, 210.0, "Sky Hop Demo");
+                        ui::corner_cut(cx - 272.0, cy - 104.0, 544.0, 210.0, 12.0, ui::CARD, ui::CARD);
                         ui::centered(cx, cy + 140.0, "Welcome to Sowa", 30.0, ui::L_TEXT);
                         ui::centered(cx, cy + 168.0, "This installs Sowa + Sowa Studios for your user account. No admin needed.", 16.0, ui::L_MUTED);
                         if ui::button_light(cx - 272.0, cy + 190.0, 260.0, 50.0, "Cancel", false) {
@@ -870,7 +994,7 @@ async fn main() {
                             ui::rounded(cx - 272.0, y, 26.0, 26.0, 7.0, if on { ui::ACCENT } else { ui::L_FIELD });
                             ui::rounded_lines(cx - 272.0, y, 26.0, 26.0, 7.0, ui::L_BORDER);
                             if on {
-                                ui::icon(ui::IconKind::Check, cx - 259.0, y + 13.0, 18.0, WHITE);
+                                ui::icon(ui::IconKind::Check, cx - 259.0, y + 13.0, 18.0, ui::ON_ACCENT);
                             }
                             ui::label(cx - 236.0, y + 20.0, label, 18.0, ui::L_TEXT);
                             ui::click_in(cx - 272.0, y, 420.0, 30.0)
@@ -939,15 +1063,15 @@ async fn main() {
                         ui::centered(cx, cy + 58.0, &format!("{}%", (setup_frac * 100.0) as i32), 20.0, ui::L_TEXT);
                     }
                     _ => {
-                        draw_circle(cx, cy - 64.0, 40.0, ui::PLAY_GREEN);
-                        ui::icon(ui::IconKind::Check, cx, cy - 64.0, 46.0, WHITE);
+                        draw_circle(cx, cy - 64.0, 40.0, ui::ACCENT);
+                        ui::icon(ui::IconKind::Check, cx, cy - 64.0, 46.0, ui::ON_ACCENT);
                         ui::centered(cx, cy + 22.0, "Sowa is installed!", 30.0, ui::L_TEXT);
                         ui::centered(cx, cy + 52.0, "Find Sowa + Sowa Studios on your Desktop and Start Menu.", 16.0, ui::L_MUTED);
                         let y = cy + 84.0;
                         ui::rounded(cx - 150.0, y, 26.0, 26.0, 7.0, if setup_launch { ui::ACCENT } else { ui::L_FIELD });
                         ui::rounded_lines(cx - 150.0, y, 26.0, 26.0, 7.0, ui::L_BORDER);
                         if setup_launch {
-                            ui::icon(ui::IconKind::Check, cx - 137.0, y + 13.0, 18.0, WHITE);
+                            ui::icon(ui::IconKind::Check, cx - 137.0, y + 13.0, 18.0, ui::ON_ACCENT);
                         }
                         ui::label(cx - 114.0, y + 20.0, "Launch Sowa now", 18.0, ui::L_TEXT);
                         if ui::click_in(cx - 150.0, y, 300.0, 30.0) {
@@ -965,11 +1089,14 @@ async fn main() {
                 }
             }
             Screen::Login => {
-                clear_background(ui::L_BG);
+                clear_background(ui::BG);
                 let cx = screen_width() / 2.0;
-                ui::logo(cx - 44.0, 44.0, 88.0);
-                ui::centered(cx, 182.0, "SOWA", 54.0, ui::L_TEXT);
-                ui::centered(cx, 212.0, "Log in to play with friends", 20.0, ui::L_MUTED);
+                ui::glow(cx, 150.0, 360.0, ui::ACCENT2);
+                ui::halftone(cx + 400.0, 130.0, 190.0, 100.0, ui::ACCENT);
+                ui::halftone(cx - 400.0, 560.0, 160.0, 90.0, ui::ACCENT);
+                ui::logo(cx - 40.0, 36.0, 80.0);
+                ui::heading2_centered(cx, 178.0, "Welcome", "Back", 54.0);
+                ui::centered(cx, 210.0, "Log in to play with friends", 19.0, ui::MUTED);
                 ui::panel_light(cx - 240.0, 236.0, 480.0, 330.0);
                 ui::label(cx - 200.0, 282.0, "Username", 18.0, ui::L_MUTED);
                 if ui::text_field_light_plain(cx - 200.0, 292.0, 400.0, 48.0, &login_user.clone(), "Username", focus_field == 10) {
@@ -1028,74 +1155,252 @@ async fn main() {
                 }
             }
             Screen::Home => {
-                clear_background(ui::L_BG);
+                clear_background(ui::BG);
                 let sw = screen_width();
                 let sh = screen_height();
-                // ----- slim icon rail (reference layout) -----
-                draw_rectangle(0.0, 0.0, 56.0, sh, ui::L_CARD);
-                draw_rectangle(56.0, 0.0, 1.0, sh, ui::L_BORDER);
-                ui::logo(10.0, 12.0, 36.0);
-                let rail: [(ui::IconKind, i32); 8] = [
-                    (ui::IconKind::Home, 0),
-                    (ui::IconKind::Compass, 1),
-                    (ui::IconKind::Grid, 2),
-                    (ui::IconKind::Server, 3),
-                    (ui::IconKind::Friends, 4),
-                    (ui::IconKind::Avatar, 5),
-                    (ui::IconKind::Coin, 7),
-                    (ui::IconKind::Gamepad, 6),
-                ];
-                for (i, (kind, id)) in rail.iter().enumerate() {
-                    let y = 64.0 + i as f32 * 54.0;
-                    let active = match id {
-                        0 => list_mode == 0,
-                        1 => list_mode == 0,
-                        2 => list_mode == 1,
-                        3 => list_mode == 2,
-                        _ => false,
-                    };
-                    if active {
-                        ui::rounded(8.0, y, 40.0, 44.0, 12.0, Color::new(0.486, 0.361, 1.0, 0.14));
-                    } else if ui::hovered(8.0, y, 40.0, 44.0) {
-                        ui::rounded(8.0, y, 40.0, 44.0, 12.0, ui::L_HOVER);
+                let (px, py, pw, ph) = (72.0, 10.0, sw - 82.0, sh - 92.0);
+                ui::floating_panel(px, py, pw, ph);
+                let cx0 = px + 28.0;
+                let cw = pw - 56.0;
+                // Continue list first (hero, rail thumbs, bottom bar)
+                let mut cont: Vec<DetailGame> = Vec::new();
+                for name in &recent_names {
+                    if let Some(p) = builtin_games.iter().chain(games.iter()).find(|p| &p.name == name) {
+                        cont.push(DetailGame::from_place(p));
+                    } else if let Some(g) = online_games.iter().find(|g| &g.name == name) {
+                        cont.push(DetailGame::from_online(g));
                     }
-                    ui::icon(*kind, 28.0, y + 22.0, 25.0, if active { ui::ACCENT } else { ui::L_MUTED });
-                    if ui::click_in(8.0, y, 40.0, 44.0) {
-                        sounds.click();
-                        match id {
-                            0 | 1 => { list_mode = 0; scroll_target = 0.0; }
-                            2 => { list_mode = 1; scroll_target = 0.0; }
-                            3 => { list_mode = 2; scroll_target = 0.0; }
-                            4 => { acct_timer = 99.0; presence_timer = 99.0; screen = Screen::Friends; }
-                            5 => screen = Screen::Avatar,
-                            7 => screen = Screen::Shop,
-                            _ => { games = load_library(); screen = Screen::Multi; }
+                }
+                if cont.len() < 4 {
+                    for p in builtin_games.iter().chain(games.iter()) {
+                        if cont.len() >= 6 { break; }
+                        if !cont.iter().any(|d| d.name == p.name) {
+                            cont.push(DetailGame::from_place(p));
                         }
                     }
                 }
-                // rail bottom: avatar + logout
-                ui::avatar_tile(10.0, sh - 104.0, 36.0, &avatar, Some(true));
-                if ui::click_in(10.0, sh - 104.0, 36.0, 36.0) {
-                    screen = Screen::Avatar;
+                let (_, wy) = mouse_wheel();
+                if focus_field != 6 {
+                    scroll_target = (scroll_target - wy * 46.0).clamp(0.0, 1500.0);
                 }
-                ui::icon(ui::IconKind::Gear, 28.0, sh - 40.0, 24.0, ui::L_MUTED);
-                if ui::click_in(8.0, sh - 62.0, 40.0, 44.0) {
-                    screen = Screen::HowTo;
+                scroll += (scroll_target - scroll) * (1.0 - (-14.0 * dt).exp());
+                if (scroll_target - scroll).abs() < 0.05 { scroll = scroll_target; }
+                let q = search.to_lowercase();
+                let mut open_detail: Option<DetailGame> = None;
+                let live_players = |name: &str, servers: &[LiveServer]| -> i64 {
+                    servers.iter().filter(|s| s.game_name == name).map(|s| s.player_count).sum()
+                };
+                let mut y = py + 74.0 - scroll;
+                if list_mode == 0 {
+                    // ----- hero: huge two-tone headline, glow, halftone -----
+                    ui::glow(cx0 + cw * 0.72, y + 84.0, 300.0, ui::ACCENT2);
+                    ui::halftone(cx0 + cw * 0.80, y + 82.0, cw * 0.19, 78.0, ui::ACCENT);
+                    ui::label(cx0, y + 52.0, "Your", 66.0, ui::TEXT);
+                    ui::label(cx0, y + 116.0, "Games", 66.0, ui::ACCENT);
+                    ui::label(cx0 + 262.0, y + 104.0, &format!("Jump back in, {username}."), 19.0, ui::MUTED);
+                    ui::label(cx0 + 262.0, y + 130.0, "Play with friends, earn Sowas, build your own.", 16.0, ui::FAINT);
+                    if ui::play_button(cx0 + 262.0, y + 146.0, 190.0, 48.0, "Play") {
+                        if let Some(d) = cont.first() {
+                            open_detail = Some(d.clone());
+                        }
+                    }
+                    if ui::button_light_icon(cx0 + 464.0, y + 146.0, 190.0, 48.0, Some(ui::IconKind::Compass), "Discover", false) {
+                        scroll_target = 640.0;
+                    }
+                    y += 224.0;
+                } else if list_mode == 1 {
+                    ui::glow(cx0 + cw * 0.82, y + 30.0, 220.0, ui::ACCENT2);
+                    ui::halftone(cx0 + cw * 0.86, y + 34.0, cw * 0.13, 52.0, ui::ACCENT);
+                    ui::heading2(cx0, y + 48.0, "Your", "Games", 52.0);
+                    ui::label(cx0, y + 78.0, "Games you published from Sowa Studios.", 17.0, ui::MUTED);
+                    y += 104.0;
+                } else {
+                    ui::glow(cx0 + cw * 0.82, y + 30.0, 220.0, ui::ACCENT2);
+                    ui::halftone(cx0 + cw * 0.86, y + 34.0, cw * 0.13, 52.0, ui::ACCENT);
+                    ui::heading2(cx0, y + 48.0, "Live", "Servers", 52.0);
+                    ui::label(cx0, y + 78.0, "Jump into a world someone is hosting right now.", 17.0, ui::MUTED);
+                    y += 104.0;
                 }
-                // ----- top bar: title, centered pill search, right icons -----
-                let cx0 = 76.0;
-                let cw = sw - cx0 - 20.0;
-                let title = match list_mode { 1 => "My Games", 2 => "Servers", _ => "Home" };
-                ui::label(cx0, 40.0, title, 28.0, ui::L_TEXT);
-                let search_w = 400.0f32.min(cw * 0.45);
-                if ui::text_field_light(sw / 2.0 - search_w / 2.0, 12.0, search_w, 40.0, &search.clone(), "Search", focus_field == 6) {
+                // ----- Friends -----
+                ui::heading2(cx0, y + 24.0, "Your", "Friends", 27.0);
+                if ui::button_light(cx0 + cw - 84.0, y - 4.0, 84.0, 34.0, "See All", false) {
+                    acct_timer = 99.0;
+                    screen = Screen::Friends;
+                }
+                y += 42.0;
+                {
+                    let fx = cx0 + 34.0;
+                    draw_circle(fx, y + 34.0, 34.0, ui::PANEL2);
+                    draw_circle_lines(fx, y + 34.0, 34.0, 1.5, ui::BORDER);
+                    ui::icon(ui::IconKind::Friends, fx, y + 34.0, 32.0, ui::MUTED);
+                    ui::centered(fx, y + 88.0, "Add Friends", 13.0, ui::MUTED);
+                    if ui::click_in(fx - 36.0, y, 72.0, 94.0) {
+                        acct_timer = 99.0;
+                        screen = Screen::Friends;
+                    }
+                    let mut join_friend_addr: Option<String> = None;
+                    for (i, f) in acct_friends.friends.iter().take(9).enumerate() {
+                        let fx = cx0 + 34.0 + (i as f32 + 1.0) * 96.0;
+                        if fx > cx0 + cw - 30.0 { break; }
+                        let online = f.fresh && f.status != "offline";
+                        draw_circle(fx, y + 34.0, 34.0, ui::PANEL2);
+                        ui::halftone_rect(fx - 30.0, y + 4.0, 60.0, 60.0, ui::ACCENT, 0.08);
+                        let fav = f.avatar.unwrap_or_else(|| {
+                            let mut a = Avatar::default();
+                            let h = f.username.bytes().fold(7u32, |acc, b| acc.wrapping_mul(31).wrapping_add(b as u32));
+                            a.shirt = SWATCHES[(h % 10) as usize];
+                            a.hat_color = SWATCHES[((h / 10) % 10) as usize];
+                            a
+                        });
+                        ui::avatar_mini(fx, y + 8.0, 15.0, &fav);
+                        draw_circle(fx + 24.0, y + 58.0, 8.0, ui::PANEL);
+                        draw_circle(fx + 24.0, y + 58.0, 6.0, if online { ui::GREEN } else { Color::new(0.45, 0.45, 0.45, 1.0) });
+                        let mut name = f.username.clone();
+                        while name.len() > 3 && ui::text_width(&name, 13.0) > 84.0 { name.pop(); }
+                        ui::centered(fx, y + 88.0, &name, 13.0, ui::TEXT);
+                        if online && f.status == "in_game" && f.server_address.is_some() {
+                            if ui::button_light(fx - 30.0, y + 94.0, 60.0, 28.0, "Join", true) {
+                                join_friend_addr = f.server_address.clone();
+                            }
+                        }
+                    }
+                    if acct_friends.friends.is_empty() {
+                        ui::label(cx0 + 120.0, y + 42.0, "Friends you add by username will show here.", 16.0, ui::MUTED);
+                    }
+                    if let Some(addr) = join_friend_addr {
+                        match join_and_play(&addr, &username, avatar) {
+                            Ok(g) => { paused = false; game = Some(g); screen = Screen::Play; }
+                            Err(e) => status = e,
+                        }
+                    }
+                }
+                y += 142.0;
+                let cols = ((cw / 178.0) as usize).clamp(4, 6);
+                let gap = 16.0;
+                let card_w = (cw - gap * (cols as f32 - 1.0)) / cols as f32;
+                let card_h = card_w + 58.0;
+                if list_mode == 2 {
+                    if ui::button_light_icon(cx0 + cw - 130.0, y - 38.0, 130.0, 34.0, Some(ui::IconKind::Redo), "Refresh", false) {
+                        acct_timer = 99.0;
+                        if let Some(sess) = &session {
+                            let (tx, rx) = std::sync::mpsc::channel();
+                            let sess2 = sess.clone();
+                            std::thread::spawn(move || { let _ = tx.send(supabase::fetch_servers(&sess2)); });
+                            servers_rx = Some(rx);
+                        }
+                    }
+                    if live_servers.is_empty() {
+                        ui::label(cx0, y + 24.0, "Live servers will appear here. Host a game and friends can join you!", 17.0, ui::MUTED);
+                        if ui::play_button(cx0, y + 44.0, 240.0, 48.0, "Host Sky Hop Demo") {
+                            match host_and_play(demo_place(), &username, avatar, session.clone(), None) {
+                                Ok(g) => { paused = false; game = Some(g); screen = Screen::Play; }
+                                Err(e) => status = e,
+                            }
+                        }
+                    }
+                    let mut join_addr2: Option<String> = None;
+                    for (i, sv) in live_servers.iter().enumerate() {
+                        if y > py + 60.0 && y < py + ph - 70.0 {
+                            ui::panel_light(cx0, y, cw, 72.0);
+                            ui::label(cx0 + 22.0, y + 45.0, &(i + 1).to_string(), 19.0, ui::FAINT);
+                            ui::game_art_cached(cx0 + 52.0, y + 9.0, 54.0, 54.0, &sv.game_name);
+                            ui::label(cx0 + 122.0, y + 34.0, &sv.game_name, 21.0, ui::TEXT);
+                            ui::label(cx0 + 122.0, y + 57.0, &format!("host {}", sv.host_name), 15.0, ui::MUTED);
+                            let count = format!("{}/{}", sv.player_count, sv.max_players);
+                            let count_w = ui::text_width(&count, 17.0);
+                            ui::label(cx0 + cw - 176.0 - count_w, y + 44.0, &count, 17.0, ui::MUTED);
+                            if ui::play_button(cx0 + cw - 146.0, y + 14.0, 126.0, 44.0, "Join") {
+                                join_addr2 = Some(sv.address.clone());
+                            }
+                        }
+                        y += 84.0;
+                    }
+                    if let Some(addr) = join_addr2 {
+                        match join_and_play(&addr, &username, avatar) {
+                            Ok(g) => { paused = false; game = Some(g); screen = Screen::Play; }
+                            Err(e) => status = e,
+                        }
+                    }
+                } else {
+                    ui::heading2(cx0, y + 24.0, "Continue", "Playing", 27.0);
+                    if ui::button_light(cx0 + cw - 84.0, y - 4.0, 84.0, 34.0, "See All", false) {
+                        list_mode = 1;
+                        scroll_target = 0.0;
+                    }
+                    y += 42.0;
+                    for (i, d) in cont.iter().take(cols).enumerate() {
+                        let gx = cx0 + i as f32 * (card_w + gap);
+                        if y > py + 40.0 && y < py + ph {
+                            let players = live_players(&d.name, &live_servers);
+                            if draw_game_card(gx, y, card_w, d, players) {
+                                open_detail = Some(d.clone());
+                            }
+                        }
+                    }
+                    y += card_h + 30.0;
+                    if list_mode == 1 {
+                        ui::heading2(cx0, y + 24.0, "All My", "Games", 27.0);
+                    } else {
+                        ui::heading2(cx0, y + 24.0, "Recommended", "For You", 27.0);
+                    }
+                    if ui::button_light(cx0 + cw - 84.0, y - 4.0, 84.0, 34.0, "See All", false) {
+                        scroll_target = 900.0;
+                    }
+                    y += 42.0;
+                    let mut rec: Vec<DetailGame> = Vec::new();
+                    if list_mode == 1 {
+                        for p in &games { rec.push(DetailGame::from_place(p)); }
+                        if rec.is_empty() {
+                            ui::label(cx0, y + 24.0, "Your published games will appear here. Build one in Sowa Studios!", 17.0, ui::MUTED);
+                            if ui::button_light_icon(cx0, y + 44.0, 250.0, 46.0, Some(ui::IconKind::Wrench), "Open Sowa Studios", true) {
+                                install::launch(&install::installed_exe("SowaStudios.exe"));
+                            }
+                        }
+                    } else {
+                        for g in &online_games { rec.push(DetailGame::from_online(g)); }
+                        for p in &builtin_games { rec.push(DetailGame::from_place(p)); }
+                        for p in &games { rec.push(DetailGame::from_place(p)); }
+                    }
+                    let rec: Vec<DetailGame> = rec.into_iter()
+                        .filter(|d| q.is_empty() || d.name.to_lowercase().contains(&q))
+                        .collect();
+                    if rec.is_empty() && list_mode == 0 {
+                        ui::label(cx0, y + 24.0, "No games match your search.", 17.0, ui::MUTED);
+                    }
+                    for (i, d) in rec.iter().enumerate() {
+                        let gx = cx0 + (i % cols) as f32 * (card_w + gap);
+                        let gy = y + (i / cols) as f32 * (card_h + 20.0);
+                        if gy > py + 40.0 && gy < py + ph {
+                            let players = live_players(&d.name, &live_servers);
+                            if draw_game_card(gx, gy, card_w, d, players) {
+                                open_detail = Some(d.clone());
+                            }
+                        }
+                    }
+                }
+                if !status.is_empty() {
+                    ui::label(cx0, py + ph - 14.0, &status.clone(), 15.0, ui::ACCENT2);
+                }
+                if !update_status.is_empty() {
+                    ui::label(cx0 + 420.0, py + ph - 14.0, &update_status.clone(), 14.0, ui::MUTED);
+                }
+                // ----- fixed header strip inside the floating panel -----
+                ui::rounded(px, py, pw, 58.0, 18.0, ui::PANEL);
+                draw_rectangle(px, py + 30.0, pw, 28.0, ui::PANEL);
+                draw_rectangle(px + 18.0, py + 57.0, pw - 36.0, 1.0, ui::BORDER);
+                ui::rounded_lines(px, py, pw, ph, 18.0, ui::BORDER);
+                let (t1, t2) = match list_mode { 1 => ("My", "Games"), 2 => ("Live", "Servers"), _ => ("Sowa", "Home") };
+                ui::heading2(cx0, py + 38.0, t1, t2, 21.0);
+                let search_w = 360.0f32.min(cw * 0.42);
+                if ui::text_field_light(px + pw - 28.0 - search_w - 86.0, py + 9.0, search_w, 40.0, &search.clone(), "Search games", focus_field == 6) {
                     focus_field = 6;
                 }
                 if focus_field == 6 {
                     ui::edit_text(&mut search, 40);
                 }
+                ui::keycap(px + pw - 100.0, py + 19.0, "Ctrl K");
                 if let Some(rel) = &update_info {
-                    if ui::button_light_icon(sw - 330.0, 12.0, 210.0, 40.0, Some(ui::IconKind::Download), &format!("Update {}", rel.tag), true) {
+                    if ui::button_light_icon(cx0 + 170.0, py + 9.0, 200.0, 40.0, Some(ui::IconKind::Download), &format!("Update {}", rel.tag), true) {
                         update_status = "Downloading update...".into();
                         if let Some(url) = rel.asset_url("Sowa.exe").map(|s| s.to_string()) {
                             let tag = rel.tag.clone();
@@ -1110,260 +1415,173 @@ async fn main() {
                         }
                     }
                 }
-                {
-                    let bw = ui::balance_pill_width(wallet.balance);
-                    if ui::balance_pill(sw - 128.0 - bw, 14.0, wallet.balance) {
-                        screen = Screen::Shop;
-                    }
-                    let kw = ui::keycap(sw / 2.0 + search_w / 2.0 + 10.0, 22.0, "Ctrl K");
-                    let _ = kw;
-                }
-                ui::icon(ui::IconKind::Bell, sw - 96.0, 32.0, 24.0, ui::L_MUTED);
-                if !acct_friends.incoming.is_empty() {
-                    draw_circle(sw - 86.0, 20.0, 9.0, Color::new(0.88, 0.20, 0.20, 1.0));
-                    ui::centered(sw - 86.0, 24.5, &acct_friends.incoming.len().to_string(), 12.0, WHITE);
-                }
-                if ui::click_in(sw - 116.0, 12.0, 40.0, 40.0) {
-                    acct_timer = 99.0;
-                    screen = Screen::Friends;
-                }
-                ui::avatar_tile(sw - 64.0, 10.0, 44.0, &avatar, Some(true));
-                if ui::click_in(sw - 64.0, 10.0, 44.0, 44.0) {
-                    if let Some(sess) = session.take() {
-                        std::thread::spawn(move || supabase::logout(&sess));
-                    }
-                    login_pass.clear();
-                    screen = Screen::Login;
-                }
-                // ----- smooth scroll -----
-                let (_, wy) = mouse_wheel();
-                if focus_field != 6 {
-                    scroll_target = (scroll_target - wy * 46.0).clamp(0.0, 1400.0);
-                }
-                scroll += (scroll_target - scroll) * (1.0 - (-14.0 * dt).exp());
-                if (scroll_target - scroll).abs() < 0.05 { scroll = scroll_target; }
-                let q = search.to_lowercase();
-                let mut y = 68.0 - scroll;
-                let mut open_detail: Option<DetailGame> = None;
-                // ----- Friends -----
-                ui::label(cx0, y + 22.0, "Friends", 21.0, ui::L_TEXT);
-                if ui::button_light(cx0 + cw - 84.0, y - 4.0, 84.0, 34.0, "See All", false) {
-                    acct_timer = 99.0;
-                    screen = Screen::Friends;
-                }
-                y += 40.0;
-                {
-                    // Add Friends first (gray circle, people icon)
-                    let fx = cx0 + 34.0;
-                    draw_circle(fx, y + 34.0, 34.0, ui::L_FIELD);
-                    draw_circle_lines(fx, y + 34.0, 34.0, 1.5, ui::L_BORDER);
-                    ui::icon(ui::IconKind::Friends, fx, y + 34.0, 32.0, ui::L_MUTED);
-                    ui::centered(fx, y + 86.0, "Add Friends", 13.0, ui::L_MUTED);
-                    if ui::click_in(fx - 36.0, y, 72.0, 92.0) {
-                        acct_timer = 99.0;
-                        screen = Screen::Friends;
-                    }
-                    let mut join_friend_addr: Option<String> = None;
-                    for (i, f) in acct_friends.friends.iter().take(9).enumerate() {
-                        let fx = cx0 + 34.0 + (i as f32 + 1.0) * 92.0;
-                        if fx > cx0 + cw - 30.0 { break; }
-                        let online = f.fresh && f.status != "offline";
-                        draw_circle(fx, y + 34.0, 34.0, ui::L_FIELD);
-                        let fav = f.avatar.unwrap_or_else(|| {
-                            let mut a = Avatar::default();
-                            let h = f.username.bytes().fold(7u32, |acc, b| acc.wrapping_mul(31).wrapping_add(b as u32));
-                            a.shirt = SWATCHES[(h % 10) as usize];
-                            a.hat_color = SWATCHES[((h / 10) % 10) as usize];
-                            a
-                        });
-                        ui::avatar_mini(fx, y + 8.0, 15.0, &fav);
-                        draw_circle(fx + 24.0, y + 58.0, 8.0, ui::L_BG);
-                        draw_circle(fx + 24.0, y + 58.0, 6.0, if online { ui::GREEN } else { Color::new(0.62, 0.65, 0.70, 1.0) });
-                        let mut name = f.username.clone();
-                        while name.len() > 3 && ui::text_width(&name, 13.0) > 84.0 { name.pop(); }
-                        ui::centered(fx, y + 86.0, &name, 13.0, ui::L_TEXT);
-                        if online && f.status == "in_game" && f.server_address.is_some() {
-                            if ui::button_light(fx - 30.0, y + 92.0, 60.0, 28.0, "Join", true) {
-                                join_friend_addr = f.server_address.clone();
-                            }
-                        }
-                    }
-                    if acct_friends.friends.is_empty() {
-                        ui::label(cx0 + 120.0, y + 42.0, "Friends you add by username will show here.", 16.0, ui::L_MUTED);
-                    }
-                    if let Some(addr) = join_friend_addr {
-                        match join_and_play(&addr, &username, avatar) {
-                            Ok(g) => { paused = false; game = Some(g); screen = Screen::Play; }
-                            Err(e) => status = e,
-                        }
-                    }
-                }
-                y += 134.0;
-                // ----- card grid geometry (square cards, dense) -----
-                let cols = ((cw / 148.0) as usize).clamp(4, 10);
-                let gap = 14.0;
-                let card_w = (cw - gap * (cols as f32 - 1.0)) / cols as f32;
-                let card_h = card_w + 58.0;
-                let live_players = |name: &str, servers: &[LiveServer]| -> i64 {
-                    servers.iter().filter(|s| s.game_name == name).map(|s| s.player_count).sum()
-                };
-                if list_mode == 2 {
-                    ui::label(cx0, y + 22.0, "Live Servers", 21.0, ui::L_TEXT);
-                    if ui::button_light_icon(cx0 + cw - 130.0, y - 4.0, 130.0, 34.0, Some(ui::IconKind::Redo), "Refresh", false) {
-                        acct_timer = 99.0;
-                        if let Some(sess) = &session {
-                            let (tx, rx) = std::sync::mpsc::channel();
-                            let sess2 = sess.clone();
-                            std::thread::spawn(move || { let _ = tx.send(supabase::fetch_servers(&sess2)); });
-                            servers_rx = Some(rx);
-                        }
-                    }
-                    y += 44.0;
-                    if live_servers.is_empty() {
-                        ui::label(cx0, y + 24.0, "Live servers will appear here. Host a game and friends can join you!", 17.0, ui::L_MUTED);
-                        if ui::play_button(cx0, y + 44.0, 240.0, 48.0, "Host Sky Hop Demo") {
-                            match host_and_play(demo_place(), &username, avatar, session.clone(), None) {
-                                Ok(g) => { paused = false; game = Some(g); screen = Screen::Play; }
-                                Err(e) => status = e,
-                            }
-                        }
-                    }
-                    let mut join_addr2: Option<String> = None;
-                    for sv in &live_servers {
-                        if y > 60.0 && y < sh - 60.0 {
-                            ui::panel_light(cx0, y, cw, 84.0);
-                            ui::game_art_cached(cx0 + 10.0, y + 10.0, 64.0, 64.0, &sv.game_name);
-                            ui::label(cx0 + 90.0, y + 36.0, &sv.game_name, 22.0, ui::L_TEXT);
-                            ui::label(cx0 + 90.0, y + 62.0, &format!("host {}  |  {}/{} players", sv.host_name, sv.player_count, sv.max_players), 16.0, ui::L_MUTED);
-                            if ui::play_button(cx0 + cw - 156.0, y + 18.0, 132.0, 48.0, "Join") {
-                                join_addr2 = Some(sv.address.clone());
-                            }
-                        }
-                        y += 96.0;
-                    }
-                    if let Some(addr) = join_addr2 {
-                        match join_and_play(&addr, &username, avatar) {
-                            Ok(g) => { paused = false; game = Some(g); screen = Screen::Play; }
-                            Err(e) => status = e,
-                        }
-                    }
-                } else {
-                    // ----- Continue (recently played, then demo + mine) -----
-                    ui::label(cx0, y + 22.0, "Continue", 21.0, ui::L_TEXT);
-                    if ui::button_light(cx0 + cw - 84.0, y - 4.0, 84.0, 34.0, "See All", false) {
-                        list_mode = 1;
-                        scroll_target = 0.0;
-                    }
-                    y += 40.0;
-                    let mut cont: Vec<DetailGame> = Vec::new();
-                    for name in &recent_names {
-                        if let Some(p) = builtin_games.iter().chain(games.iter()).find(|p| &p.name == name) {
-                            cont.push(DetailGame::from_place(p));
-                        } else if let Some(g) = online_games.iter().find(|g| &g.name == name) {
-                            cont.push(DetailGame::from_online(g));
-                        }
-                    }
-                    if cont.len() < 4 {
-                        for p in builtin_games.iter().chain(games.iter()) {
-                            if cont.len() >= 5 { break; }
-                            if !cont.iter().any(|d| d.name == p.name) {
-                                cont.push(DetailGame::from_place(p));
-                            }
-                        }
-                    }
-                    for (i, d) in cont.iter().take(cols).enumerate() {
-                        let gx = cx0 + i as f32 * (card_w + gap);
-                        if y > 50.0 && y < sh {
-                            let players = live_players(&d.name, &live_servers);
-                            if draw_game_card(gx, y, card_w, d, players) {
+                // ----- rail + bottom bar -----
+                let active_id = match list_mode { 1 => 2, 2 => 3, _ => 0 };
+                if let Some(action) = draw_rail(active_id, &avatar, &cont, sh) {
+                    sounds.click();
+                    match action {
+                        RailAction::Nav(0 | 1) => { list_mode = 0; scroll_target = 0.0; }
+                        RailAction::Nav(2) => { list_mode = 1; scroll_target = 0.0; }
+                        RailAction::Nav(3) => { list_mode = 2; scroll_target = 0.0; }
+                        RailAction::Nav(4) => { acct_timer = 99.0; presence_timer = 99.0; screen = Screen::Friends; }
+                        RailAction::Nav(5) | RailAction::Avatar => screen = Screen::Avatar,
+                        RailAction::Nav(7) => screen = Screen::Shop,
+                        RailAction::Nav(_) => { games = load_library(); screen = Screen::Multi; }
+                        RailAction::Thumb(i) => {
+                            if let Some(d) = cont.get(i) {
                                 open_detail = Some(d.clone());
                             }
                         }
                     }
-                    y += card_h + 26.0;
-                    // ----- Recommended / My Games -----
-                    let rec_title = if list_mode == 1 { "My Games" } else { "Recommended For You" };
-                    ui::label(cx0, y + 22.0, rec_title, 21.0, ui::L_TEXT);
-                    if ui::button_light(cx0 + cw - 84.0, y - 4.0, 84.0, 34.0, "See All", false) {
-                        scroll_target = 700.0;
-                    }
-                    y += 40.0;
-                    let mut rec: Vec<DetailGame> = Vec::new();
-                    if list_mode == 1 {
-                        for p in &games { rec.push(DetailGame::from_place(p)); }
-                        if rec.is_empty() {
-                            ui::label(cx0, y + 24.0, "Your published games will appear here. Build one in Sowa Studios!", 17.0, ui::L_MUTED);
-                            if ui::button_light_icon(cx0, y + 44.0, 250.0, 46.0, Some(ui::IconKind::Wrench), "Open Sowa Studios", true) {
-                                install::launch(&install::installed_exe("SowaStudios.exe"));
-                            }
-                        }
-                    } else {
-                        for g in &online_games { rec.push(DetailGame::from_online(g)); }
-                        for p in &builtin_games { rec.push(DetailGame::from_place(p)); }
-                        for p in &games { rec.push(DetailGame::from_place(p)); }
-                    }
-                    let rec: Vec<DetailGame> = rec.into_iter()
-                        .filter(|d| q.is_empty() || d.name.to_lowercase().contains(&q))
-                        .collect();
-                    if rec.is_empty() && list_mode == 0 {
-                        ui::label(cx0, y + 24.0, "No games match your search.", 17.0, ui::L_MUTED);
-                    }
-                    for (i, d) in rec.iter().enumerate() {
-                        let gx = cx0 + (i % cols) as f32 * (card_w + gap);
-                        let gy = y + (i / cols) as f32 * (card_h + 18.0);
-                        if gy > 50.0 && gy < sh {
-                            let players = live_players(&d.name, &live_servers);
-                            if draw_game_card(gx, gy, card_w, d, players) {
-                                open_detail = Some(d.clone());
-                            }
+                }
+                let cont_name = cont.first().map(|d| d.name.clone()).unwrap_or_else(|| "Sky Hop Demo".into());
+                match draw_bottom_bar(sw, sh, &avatar, &username, wallet.balance, &cont_name, "Continue playing", acct_friends.incoming.len()) {
+                    BarAction::Primary => {
+                        if let Some(d) = cont.first() {
+                            open_detail = Some(d.clone());
                         }
                     }
+                    BarAction::Friends => { acct_timer = 99.0; screen = Screen::Friends; }
+                    BarAction::Shop => screen = Screen::Shop,
+                    BarAction::HowTo => screen = Screen::HowTo,
+                    BarAction::Logout => {
+                        if let Some(sess) = session.take() {
+                            std::thread::spawn(move || supabase::logout(&sess));
+                        }
+                        login_pass.clear();
+                        screen = Screen::Login;
+                    }
+                    BarAction::None => {}
                 }
                 if let Some(d) = open_detail {
                     sounds.click();
                     detail = Some(d);
                     screen = Screen::Detail;
                 }
-                if !status.is_empty() {
-                    ui::label(cx0, sh - 16.0, &status.clone(), 16.0, ui::L_TEAL);
-                }
-                if !update_status.is_empty() {
-                    ui::label(cx0 + 420.0, sh - 16.0, &update_status.clone(), 15.0, ui::L_MUTED);
-                }
             }
             Screen::Detail => {
-                clear_background(ui::L_BG);
+                clear_background(ui::BG);
                 let sw = screen_width();
                 let sh = screen_height();
-                draw_rectangle(0.0, 0.0, 56.0, sh, ui::L_CARD);
-                draw_rectangle(56.0, 0.0, 1.0, sh, ui::L_BORDER);
-                ui::logo(10.0, 12.0, 36.0);
-                ui::icon(ui::IconKind::Home, 28.0, 86.0, 25.0, ui::L_MUTED);
-                if ui::click_in(8.0, 64.0, 40.0, 44.0) {
-                    screen = Screen::Home;
-                }
+                let (px, py, pw, ph) = (72.0, 10.0, sw - 82.0, sh - 92.0);
+                ui::floating_panel(px, py, pw, ph);
                 if let Some(d) = detail.clone() {
-                    let cx0 = 84.0;
-                    if ui::button_light_icon(cx0, 18.0, 110.0, 40.0, Some(ui::IconKind::ChevronLeft), "Back", false)
+                    // color-washed header derived from the game art color
+                    let wash = ui::art_color(&d.name);
+                    ui::wash_header(px + 1.0, py + 1.0, pw - 2.0, 318.0, wash);
+                    ui::corner_cut(px, py, pw, ph, 18.0, ui::BG, ui::BG);
+                    ui::rounded_lines(px, py, pw, ph, 18.0, ui::BORDER);
+                    let cx0 = px + 32.0;
+                    if ui::button_light_icon(cx0, py + 20.0, 110.0, 40.0, Some(ui::IconKind::ChevronLeft), "Back", false)
                         || is_key_pressed(KeyCode::Escape)
                     {
                         screen = Screen::Home;
                     }
-                    // big square art
-                    let art = 330.0f32.min(sh - 150.0);
+                    // square art, radius 12, left
+                    let art = 226.0f32;
+                    let (ax, ay) = (cx0, py + 76.0);
                     match &d.place {
-                        Some(p) => ui::place_thumb(cx0, 76.0, art, art, p),
-                        None => ui::game_art_cached(cx0, 76.0, art, art, &d.name),
+                        Some(p) => ui::place_thumb(ax, ay, art, art, p),
+                        None => ui::game_art_cached(ax, ay, art, art, &d.name),
                     }
-                    let tx = cx0 + art + 36.0;
-                    ui::label(tx, 116.0, &d.name, 38.0, ui::L_TEXT);
-                    ui::label(tx, 148.0, &format!("by {}", d.creator), 18.0, ui::L_MUTED);
-                    ui::icon(ui::IconKind::Play, tx + 10.0, 182.0, 19.0, ui::L_MUTED);
-                    ui::label(tx + 26.0, 189.0, &d.stats, 17.0, ui::L_MUTED);
+                    ui::corner_cut(ax, ay, art, art, 12.0,
+                        ui::lerp_color(wash, ui::PANEL, 0.25),
+                        ui::lerp_color(wash, ui::PANEL, 0.85));
+                    let tx = ax + art + 36.0;
+                    let mut title_size = 58.0f32;
+                    while title_size > 30.0 && ui::text_width(&d.name, title_size) > px + pw - tx - 32.0 {
+                        title_size -= 2.0;
+                    }
+                    ui::label(tx, ay + 58.0, &d.name, title_size, ui::TEXT);
                     let players: i64 = live_servers.iter().filter(|s| s.game_name == d.name).map(|s| s.player_count).sum();
-                    ui::icon(ui::IconKind::Friends, tx + 190.0, 182.0, 19.0, ui::L_MUTED);
-                    ui::label(tx + 206.0, 189.0, &format!("{players} playing now"), 17.0, ui::L_MUTED);
-                    if ui::play_button(tx, 212.0, 300.0, 60.0, "Play") {
+                    ui::label(tx, ay + 94.0,
+                        &format!("{}  ·  {}  ·  {} playing now", d.creator, d.stats, players),
+                        18.0, Color::new(1.0, 1.0, 1.0, 0.78));
+                    let mut play_clicked = ui::play_button(tx, ay + 122.0, 230.0, 56.0, "Play");
+                    if ui::button_light_icon(tx + 244.0, ay + 122.0, 200.0, 56.0, Some(ui::IconKind::Friends), "Multiplayer", false) {
+                        games = load_library();
+                        screen = Screen::Multi;
+                    }
+                    // description under the header wash
+                    let dy = py + 348.0;
+                    ui::heading2(cx0, dy, "About", "this game", 25.0);
+                    let desc = if d.desc.is_empty() { "No description yet." } else { &d.desc };
+                    let mut line = String::new();
+                    let mut ly = dy + 30.0;
+                    for word in desc.split_whitespace() {
+                        if ui::text_width(&format!("{line} {word}"), 17.0) > pw - 64.0 {
+                            ui::label(cx0, ly, &line, 17.0, ui::MUTED);
+                            ly += 24.0;
+                            line = word.to_string();
+                        } else {
+                            if !line.is_empty() { line.push(' '); }
+                            line.push_str(word);
+                        }
+                    }
+                    if !line.is_empty() {
+                        ui::label(cx0, ly, &line, 17.0, ui::MUTED);
+                        ly += 24.0;
+                    }
+                    // servers as track-like rows: index, name, right count
+                    let sy = (ly + 26.0).max(py + 452.0);
+                    ui::heading2(cx0, sy, "Live", "Servers", 25.0);
+                    let matching: Vec<&LiveServer> = live_servers.iter().filter(|s| s.game_name == d.name).collect();
+                    if matching.is_empty() {
+                        ui::label(cx0, sy + 32.0, "No live servers right now. Press Play to host one - friends can join you!", 16.0, ui::MUTED);
+                    }
+                    let mut join_srv: Option<String> = None;
+                    for (i, sv) in matching.iter().take(3).enumerate() {
+                        let ry = sy + 16.0 + i as f32 * 58.0;
+                        if ry + 50.0 < py + ph - 8.0 {
+                            ui::panel_light(cx0, ry, pw - 64.0, 50.0);
+                            ui::label(cx0 + 20.0, ry + 33.0, &(i + 1).to_string(), 18.0, ui::FAINT);
+                            ui::label(cx0 + 56.0, ry + 33.0, &format!("{}'s server", sv.host_name), 18.0, ui::TEXT);
+                            let count = format!("{}/{} players", sv.player_count, sv.max_players);
+                            let count_w = ui::text_width(&count, 16.0);
+                            ui::label(cx0 + pw - 64.0 - 150.0 - count_w, ry + 33.0, &count, 16.0, ui::MUTED);
+                            if ui::play_button(cx0 + pw - 64.0 - 128.0, ry + 7.0, 112.0, 36.0, "Join") {
+                                join_srv = Some(sv.address.clone());
+                            }
+                        }
+                    }
+                    if let Some(addr) = join_srv {
+                        match join_and_play(&addr, &username, avatar) {
+                            Ok(g) => { paused = false; game = Some(g); screen = Screen::Play; }
+                            Err(e) => status = e,
+                        }
+                    }
+                    if !status.is_empty() {
+                        ui::label(cx0, py + ph - 14.0, &status.clone(), 15.0, ui::ACCENT2);
+                    }
+                    // rail + bottom bar (center circle plays this game)
+                    if let Some(action) = draw_rail(-1, &avatar, &[], sh) {
+                        match action {
+                            RailAction::Nav(4) => { acct_timer = 99.0; screen = Screen::Friends; }
+                            RailAction::Nav(5) | RailAction::Avatar => screen = Screen::Avatar,
+                            RailAction::Nav(7) => screen = Screen::Shop,
+                            RailAction::Nav(6) => { games = load_library(); screen = Screen::Multi; }
+                            RailAction::Nav(id) => {
+                                list_mode = match id { 2 => 1, 3 => 2, _ => 0 };
+                                screen = Screen::Home;
+                            }
+                            RailAction::Thumb(_) => {}
+                        }
+                    }
+                    match draw_bottom_bar(sw, sh, &avatar, &username, wallet.balance, &d.name, "Play this game", acct_friends.incoming.len()) {
+                        BarAction::Primary => play_clicked = true,
+                        BarAction::Friends => { acct_timer = 99.0; screen = Screen::Friends; }
+                        BarAction::Shop => screen = Screen::Shop,
+                        BarAction::HowTo => screen = Screen::HowTo,
+                        BarAction::Logout => {
+                            if let Some(sess) = session.take() {
+                                std::thread::spawn(move || supabase::logout(&sess));
+                            }
+                            login_pass.clear();
+                            screen = Screen::Login;
+                        }
+                        BarAction::None => {}
+                    }
+                    if play_clicked {
                         sounds.click();
                         if let Some(p) = &d.place {
                             match host_and_play(p.clone(), &username, avatar, session.clone(), None) {
@@ -1387,59 +1605,16 @@ async fn main() {
                             }
                         }
                     }
-                    ui::label(tx, 316.0, "Description", 21.0, ui::L_TEXT);
-                    let desc = if d.desc.is_empty() { "No description yet." } else { &d.desc };
-                    // simple wrap
-                    let mut line = String::new();
-                    let mut ly = 344.0;
-                    for word in desc.split_whitespace() {
-                        if ui::text_width(&format!("{line} {word}"), 17.0) > sw - tx - 40.0 {
-                            ui::label(tx, ly, &line, 17.0, ui::L_MUTED);
-                            ly += 24.0;
-                            line = word.to_string();
-                        } else {
-                            if !line.is_empty() { line.push(' '); }
-                            line.push_str(word);
-                        }
-                    }
-                    if !line.is_empty() {
-                        ui::label(tx, ly, &line, 17.0, ui::L_MUTED);
-                    }
-                    // servers for this game
-                    let sy = 76.0 + art + 28.0;
-                    ui::label(cx0, sy, "Servers", 21.0, ui::L_TEXT);
-                    let matching: Vec<&LiveServer> = live_servers.iter().filter(|s| s.game_name == d.name).collect();
-                    if matching.is_empty() {
-                        ui::label(cx0, sy + 30.0, "No live servers right now. Press Play to host one - friends can join you!", 16.0, ui::L_MUTED);
-                    }
-                    let mut join_srv: Option<String> = None;
-                    for (i, sv) in matching.iter().take(3).enumerate() {
-                        let ry = sy + 16.0 + i as f32 * 64.0;
-                        if ry + 56.0 < sh - 10.0 {
-                            ui::panel_light(cx0, ry, sw - cx0 - 28.0, 56.0);
-                            ui::label(cx0 + 18.0, ry + 36.0, &format!("{}'s server  |  {}/{} players", sv.host_name, sv.player_count, sv.max_players), 18.0, ui::L_TEXT);
-                            if ui::play_button(sw - 172.0, ry + 8.0, 128.0, 40.0, "Join") {
-                                join_srv = Some(sv.address.clone());
-                            }
-                        }
-                    }
-                    if let Some(addr) = join_srv {
-                        match join_and_play(&addr, &username, avatar) {
-                            Ok(g) => { paused = false; game = Some(g); screen = Screen::Play; }
-                            Err(e) => status = e,
-                        }
-                    }
-                    if !status.is_empty() {
-                        ui::label(cx0, sh - 16.0, &status.clone(), 16.0, ui::L_TEAL);
-                    }
                 } else {
                     screen = Screen::Home;
                 }
             }
             Screen::HowTo => {
-                clear_background(ui::L_BG);
+                clear_background(ui::BG);
                 let cx = screen_width() / 2.0;
-                ui::centered(cx, 110.0, "How to play", 52.0, ui::L_TEXT);
+                ui::floating_panel(72.0, 10.0, screen_width() - 144.0, screen_height() - 20.0);
+                ui::halftone(screen_width() - 220.0, 110.0, 130.0, 70.0, ui::ACCENT);
+                ui::heading2_centered(cx, 104.0, "How to", "Play", 52.0);
                 let lines = [
                     "W A S D  -  move your avatar",
                     "SPACE  -  jump",
@@ -1448,10 +1623,10 @@ async fn main() {
                     "R  -  restart the game",
                     "ESC  -  pause menu (resume / restart / menu)",
                     "",
-                    "Green pads bounce you, purple Mega Bounce launches you!",
+                    "Green pads bounce you, Mega Bounce launches you!",
                     "Blue Speed Pads make you run fast. Green Checkpoint",
                     "pads save your respawn spot. Red bricks are deadly.",
-                    "Purple platforms move - ride them. Grab every coin,",
+                    "Moving platforms carry you - ride them. Grab every coin,",
                     "then touch the orange goal flag to win!",
                 ];
                 for (i, l) in lines.iter().enumerate() {
@@ -1464,9 +1639,11 @@ async fn main() {
                 }
             }
             Screen::Multi => {
-                clear_background(ui::L_BG);
+                clear_background(ui::BG);
                 let cx = screen_width() / 2.0;
-                ui::centered(cx, 70.0, "Multiplayer", 48.0, ui::L_TEXT);
+                ui::floating_panel(72.0, 10.0, screen_width() - 144.0, screen_height() - 20.0);
+                ui::halftone(screen_width() - 175.0, 84.0, 88.0, 50.0, ui::ACCENT);
+                ui::heading2_centered(cx, 78.0, "Host or", "Join", 50.0);
                 ui::centered(cx, 102.0, "Host a server or join a friend's. Same wifi = easy; internet needs port-forward TCP 7777.", 18.0, ui::L_MUTED);
                 ui::label(cx - 330.0, 150.0, "Playing as", 20.0, ui::L_MUTED);
                 ui::label(cx - 330.0, 196.0, &username.clone(), 30.0, ui::L_TEXT);
@@ -1529,9 +1706,10 @@ async fn main() {
                 }
             }
             Screen::Friends => {
-                clear_background(ui::L_BG);
+                clear_background(ui::BG);
                 let cx = screen_width() / 2.0;
-                ui::centered(cx, 52.0, "Friends", 44.0, ui::L_TEXT);
+                ui::floating_panel(72.0, 10.0, screen_width() - 144.0, screen_height() - 20.0);
+                ui::heading2_centered(cx, 58.0, "Your", "Friends", 44.0);
                 // Local invite-code presence poll (fallback section)
                 presence_timer += dt;
                 if presence_timer > 15.0 && presence_rx.is_none() && !friends.list.is_empty() {
@@ -1762,9 +1940,11 @@ async fn main() {
                 }
             }
             Screen::Avatar => {
-                clear_background(ui::L_BG);
+                clear_background(ui::BG);
                 let cx = screen_width() / 2.0;
-                ui::centered(cx, 80.0, "Customize your avatar", 44.0, ui::L_TEXT);
+                ui::floating_panel(72.0, 10.0, screen_width() - 144.0, screen_height() - 20.0);
+                ui::halftone(screen_width() - 220.0, 96.0, 130.0, 64.0, ui::ACCENT);
+                ui::heading2_centered(cx, 78.0, "Your", "Avatar", 46.0);
                 ui::panel_light(cx - 430.0, 110.0, 300.0, 430.0);
                 draw_avatar_preview(cx - 280.0, 180.0, 78.0, &avatar);
                 let rows: [(&str, usize); 4] = [
@@ -1780,9 +1960,9 @@ async fn main() {
                     let current = [avatar.skin, avatar.shirt, avatar.pants, avatar.hat_color][*slot];
                     for (i, sw) in SWATCHES.iter().enumerate() {
                         let x = cx - 90.0 + i as f32 * 48.0;
-                        draw_rectangle(x, y + 12.0, 40.0, 40.0, Color::from_rgba(sw[0], sw[1], sw[2], 255));
+                        ui::rounded(x, y + 12.0, 40.0, 40.0, 9.0, Color::from_rgba(sw[0], sw[1], sw[2], 255));
                         if current == *sw {
-                            draw_rectangle_lines(x - 2.0, y + 10.0, 44.0, 44.0, 3.0, ui::L_TEXT);
+                            ui::rounded_lines(x - 3.0, y + 9.0, 46.0, 46.0, 11.0, ui::ACCENT);
                         }
                         let (mx, my) = mouse_position();
                         if mx >= x && mx <= x + 40.0 && my >= y + 12.0 && my <= y + 52.0
@@ -1825,30 +2005,27 @@ async fn main() {
             }
 
             Screen::Shop => {
-                clear_background(ui::L_BG);
+                clear_background(ui::BG);
                 let sw = screen_width();
                 let sh = screen_height();
-                draw_rectangle(0.0, 0.0, 56.0, sh, ui::L_CARD);
-                draw_rectangle(56.0, 0.0, 1.0, sh, ui::L_BORDER);
-                ui::logo(10.0, 12.0, 36.0);
-                ui::icon(ui::IconKind::Home, 28.0, 86.0, 25.0, ui::L_MUTED);
-                if ui::click_in(8.0, 64.0, 40.0, 44.0) || is_key_pressed(KeyCode::Escape) {
-                    screen = Screen::Home;
-                }
-                let cx0 = 84.0;
-                let cw = sw - cx0 - 28.0;
-                ui::label(cx0, 46.0, "Shop", 30.0, ui::L_TEXT);
-                ui::label(cx0, 72.0, "Spend Sowas on hats, shirts and trails. Earn by playing, winning, publishing.", 16.0, ui::L_MUTED);
+                let (px, py, pw, ph) = (72.0, 10.0, sw - 82.0, sh - 92.0);
+                ui::floating_panel(px, py, pw, ph);
+                let cx0 = px + 28.0;
+                let cw = pw - 56.0;
+                ui::glow(cx0 + cw * 0.84, py + 64.0, 240.0, ui::ACCENT2);
+                ui::halftone(cx0 + cw * 0.88, py + 66.0, cw * 0.11, 54.0, ui::ACCENT);
+                ui::heading2(cx0, py + 56.0, "Sowa", "Shop", 48.0);
+                ui::label(cx0, py + 84.0, "Spend Sowas on hats, shirts and trails. Earn by playing, winning, publishing.", 16.0, ui::MUTED);
                 // wallet card
-                ui::panel_light(cx0, 88.0, cw, 92.0);
-                ui::coin_icon(cx0 + 44.0, 134.0, 26.0);
-                ui::label(cx0 + 84.0, 128.0, &format!("{} Sowas", wallet.balance), 30.0, ui::L_TEXT);
-                ui::label(cx0 + 84.0, 156.0,
+                ui::panel_light(cx0, py + 96.0, cw, 78.0);
+                ui::coin_icon(cx0 + 44.0, py + 135.0, 24.0);
+                ui::label(cx0 + 84.0, py + 130.0, &format!("{} Sowas", wallet.balance), 29.0, ui::TEXT);
+                ui::label(cx0 + 84.0, py + 156.0,
                     if wallet_server { "Server wallet - balance is saved to your account." }
                     else { "Local wallet - owner: paste docs/currency.sql in Supabase to make balances server-side." },
-                    15.0, ui::L_MUTED);
+                    15.0, ui::MUTED);
                 let daily_done = wallet.last_daily_day == wallet::today_day() && !wallet_server;
-                if ui::button_light_icon(cx0 + cw - 252.0, 110.0, 228.0, 48.0, Some(ui::IconKind::Coin),
+                if ui::button_light_icon(cx0 + cw - 252.0, py + 111.0, 228.0, 48.0, Some(ui::IconKind::Coin),
                     if daily_done { "Daily claimed" } else { "Claim daily +50" }, !daily_done)
                 {
                     sounds.click();
@@ -1871,19 +2048,20 @@ async fn main() {
                         }
                     }
                 }
-                // catalog grid: dense Linear rows in cards
+                // catalog grid: square-ish cards, halftone preview area
                 let cols = ((cw / 210.0) as usize).clamp(3, 6);
                 let gap = 12.0;
                 let card_w = (cw - gap * (cols as f32 - 1.0)) / cols as f32;
-                let card_h = 146.0;
+                let card_h = 126.0;
                 let mut buy_id: Option<&'static str> = None;
                 let mut equip_id: Option<Option<String>> = None;
                 for (i, it) in wallet::CATALOG.iter().enumerate() {
                     let gx = cx0 + (i % cols) as f32 * (card_w + gap);
-                    let gy = 194.0 + (i / cols) as f32 * (card_h + gap);
-                    if gy + card_h > sh - 44.0 { break; }
-                    ui::card(gx, gy, card_w, card_h);
-                    // preview
+                    let gy = py + 188.0 + (i / cols) as f32 * (card_h + gap);
+                    if gy + card_h > py + ph - 36.0 { break; }
+                    let hov = ui::hovered(gx, gy, card_w, card_h);
+                    ui::card(gx, gy - if hov { 3.0 } else { 0.0 }, card_w, card_h);
+                    ui::halftone_rect(gx + 6.0, gy + 6.0, card_w - 12.0, 62.0, ui::ACCENT, 0.12);
                     let mut pav = avatar;
                     match it.kind {
                         ItemKind::Hat => { pav.hat = it.hat.unwrap_or(HatStyle::Cap); pav.hat_color = it.color; }
@@ -1893,20 +2071,19 @@ async fn main() {
                     if it.kind == ItemKind::Trail {
                         for k in 0..5 {
                             let c = Color::from_rgba(it.color[0], it.color[1], it.color[2], (60 + k * 45) as u8);
-                            draw_circle(gx + 34.0 + k as f32 * 22.0, gy + 58.0 - k as f32 * 7.0, 7.0 + k as f32 * 2.0, c);
+                            draw_circle(gx + 34.0 + k as f32 * 22.0, gy + 50.0 - k as f32 * 7.0, 7.0 + k as f32 * 2.0, c);
                         }
-                        ui::avatar_mini(gx + card_w - 42.0, gy + 14.0, 15.0, &pav);
+                        ui::avatar_mini(gx + card_w - 42.0, gy + 10.0, 13.0, &pav);
                     } else {
-                        ui::avatar_mini(gx + card_w / 2.0, gy + 12.0, 21.0, &pav);
+                        ui::avatar_mini(gx + card_w / 2.0, gy + 8.0, 17.0, &pav);
                     }
-                    ui::centered(gx + card_w / 2.0, gy + 90.0, it.name, 17.0, ui::L_TEXT);
+                    ui::centered(gx + card_w / 2.0, gy + 80.0, it.name, 17.0, ui::TEXT);
                     let owned = wallet.owns(it.id);
                     let equipped = wallet.equipped_trail.as_deref() == Some(it.id);
                     if owned {
                         let label = if equipped { "Equipped" } else { "Equip" };
-                        if ui::button_light(gx + 14.0, gy + card_h - 50.0, card_w - 28.0, 38.0, label, equipped) {
+                        if ui::button_light(gx + 14.0, gy + card_h - 42.0, card_w - 28.0, 34.0, label, equipped) {
                             equip_id = Some(if equipped { None } else { Some(it.id.to_string()) });
-                            // hats/shirts equip instantly on the avatar
                             match it.kind {
                                 ItemKind::Hat => { avatar.hat = it.hat.unwrap_or(HatStyle::Cap); avatar.hat_color = it.color; }
                                 ItemKind::ShirtColor => { avatar.shirt = it.color; }
@@ -1921,7 +2098,7 @@ async fn main() {
                         }
                     } else {
                         let label = format!("{} Sowas", it.price);
-                        if ui::button_light_icon(gx + 14.0, gy + card_h - 50.0, card_w - 28.0, 38.0,
+                        if ui::button_light_icon(gx + 14.0, gy + card_h - 42.0, card_w - 28.0, 34.0,
                             Some(ui::IconKind::Coin), &label, wallet.balance >= it.price)
                         {
                             buy_id = Some(it.id);
@@ -1951,7 +2128,6 @@ async fn main() {
                     }
                 }
                 if let Some(eq) = equip_id {
-                    // only trails persist as equipped_trail; hat/shirt already applied
                     let is_trail = eq.as_deref().and_then(wallet::item).map(|i| i.kind == ItemKind::Trail).unwrap_or(true);
                     if is_trail {
                         wallet.equipped_trail = eq.clone();
@@ -1969,10 +2145,40 @@ async fn main() {
                     }
                 }
                 if !shop_status.is_empty() {
-                    ui::label(cx0, sh - 16.0, &shop_status.clone(), 16.0, ui::L_TEAL);
+                    ui::label(cx0, py + ph - 14.0, &shop_status.clone(), 15.0, ui::ACCENT2);
                 }
                 if !wallet.history.is_empty() {
-                    ui::label(cx0 + cw - 320.0, sh - 16.0, &wallet.history[0].clone(), 15.0, ui::L_MUTED);
+                    ui::label(cx0 + cw - 320.0, py + ph - 14.0, &wallet.history[0].clone(), 14.0, ui::MUTED);
+                }
+                if let Some(action) = draw_rail(7, &avatar, &[], sh) {
+                    match action {
+                        RailAction::Nav(4) => { acct_timer = 99.0; screen = Screen::Friends; }
+                        RailAction::Nav(5) | RailAction::Avatar => screen = Screen::Avatar,
+                        RailAction::Nav(7) => {}
+                        RailAction::Nav(6) => { games = load_library(); screen = Screen::Multi; }
+                        RailAction::Nav(id) => {
+                            list_mode = match id { 2 => 1, 3 => 2, _ => 0 };
+                            screen = Screen::Home;
+                        }
+                        RailAction::Thumb(_) => {}
+                    }
+                }
+                if is_key_pressed(KeyCode::Escape) {
+                    screen = Screen::Home;
+                }
+                match draw_bottom_bar(sw, sh, &avatar, &username, wallet.balance, "Back to games", "Continue playing", acct_friends.incoming.len()) {
+                    BarAction::Primary => screen = Screen::Home,
+                    BarAction::Friends => { acct_timer = 99.0; screen = Screen::Friends; }
+                    BarAction::Shop => {}
+                    BarAction::HowTo => screen = Screen::HowTo,
+                    BarAction::Logout => {
+                        if let Some(sess) = session.take() {
+                            std::thread::spawn(move || supabase::logout(&sess));
+                        }
+                        login_pass.clear();
+                        screen = Screen::Login;
+                    }
+                    BarAction::None => {}
                 }
             }
             Screen::Play | Screen::Win => {
@@ -2246,11 +2452,11 @@ async fn main() {
                         21.0,
                         Color::new(1.0, 0.85, 0.3, 1.0),
                     );
-                    if ui::button_icon(screen_width() - 316.0, 16.0, 140.0, 46.0, ui::IconKind::Redo, "Restart", false) {
+                    if ui::button_icon_color(screen_width() - 316.0, 16.0, 140.0, 46.0, ui::IconKind::Redo, "Restart", false, Some(ui::CARD)) {
                         g.restart();
                         screen = Screen::Play;
                     }
-                    if ui::button_icon(screen_width() - 162.0, 16.0, 146.0, 46.0, ui::IconKind::Menu, "Menu", false) {
+                    if ui::button_icon_color(screen_width() - 162.0, 16.0, 146.0, 46.0, ui::IconKind::Menu, "Menu", false, Some(ui::CARD)) {
                         sounds.click();
                         paused = false;
                         games = load_library();
@@ -2269,7 +2475,7 @@ async fn main() {
                         let cx = screen_width() / 2.0;
                         let cy = screen_height() / 2.0;
                         ui::panel(cx - 190.0, cy - 190.0, 380.0, 380.0);
-                        ui::centered(cx, cy - 118.0, "Paused", 46.0, ui::TEXT);
+                        ui::heading2_centered(cx, cy - 118.0, "Game", "Paused", 44.0);
                         ui::centered(cx, cy - 78.0, &g.place.name, 21.0, ui::MUTED);
                         if ui::button(cx - 140.0, cy - 48.0, 280.0, 54.0, "Resume", true) {
                             sounds.click();
@@ -2292,7 +2498,7 @@ async fn main() {
                         let cx = screen_width() / 2.0;
                         let cy = screen_height() / 2.0;
                         ui::panel(cx - 260.0, cy - 170.0, 520.0, 340.0);
-                        ui::centered(cx, cy - 95.0, "YOU WIN!", 58.0, Color::new(1.0, 0.85, 0.3, 1.0));
+                        ui::heading2_centered(cx, cy - 95.0, "YOU", "WIN!", 58.0);
                         ui::centered(
                             cx,
                             cy - 40.0,
@@ -2328,7 +2534,7 @@ async fn main() {
                 }
             }
         }
-        // Ctrl+K command palette (Linear keyboard-first)
+        // Ctrl+K command palette (keyboard-first)
         palette.handle_toggle();
         if palette.open {
             let items: [(&str, &str); 10] = [

@@ -34,16 +34,16 @@ pub struct ShopItem {
 }
 
 pub const CATALOG: &[ShopItem] = &[
-    ShopItem { id: "hat_cap_indigo", name: "Indigo Cap", kind: ItemKind::Hat, price: 60, color: [94, 106, 210], hat: Some(HatStyle::Cap) },
+    ShopItem { id: "hat_cap_indigo", name: "Pistachio Cap", kind: ItemKind::Hat, price: 60, color: [196, 232, 168], hat: Some(HatStyle::Cap) },
     ShopItem { id: "hat_crown_gold", name: "Golden Crown", kind: ItemKind::Hat, price: 500, color: [250, 204, 21], hat: Some(HatStyle::Crown) },
     ShopItem { id: "hat_party_pink", name: "Party Hat", kind: ItemKind::Hat, price: 120, color: [236, 72, 153], hat: Some(HatStyle::Party) },
     ShopItem { id: "hat_crown_void", name: "Void Crown", kind: ItemKind::Hat, price: 900, color: [30, 27, 75], hat: Some(HatStyle::Crown) },
-    ShopItem { id: "shirt_indigo", name: "Indigo Shirt", kind: ItemKind::ShirtColor, price: 40, color: [94, 106, 210], hat: None },
+    ShopItem { id: "shirt_indigo", name: "Pistachio Shirt", kind: ItemKind::ShirtColor, price: 40, color: [196, 232, 168], hat: None },
     ShopItem { id: "shirt_mint", name: "Mint Shirt", kind: ItemKind::ShirtColor, price: 40, color: [45, 212, 191], hat: None },
     ShopItem { id: "shirt_sunset", name: "Sunset Shirt", kind: ItemKind::ShirtColor, price: 80, color: [249, 115, 22], hat: None },
     ShopItem { id: "shirt_galaxy", name: "Galaxy Shirt", kind: ItemKind::ShirtColor, price: 250, color: [88, 28, 135], hat: None },
     ShopItem { id: "trail_spark", name: "Spark Trail", kind: ItemKind::Trail, price: 150, color: [250, 204, 21], hat: None },
-    ShopItem { id: "trail_indigo", name: "Indigo Trail", kind: ItemKind::Trail, price: 200, color: [113, 112, 255], hat: None },
+    ShopItem { id: "trail_indigo", name: "Pistachio Trail", kind: ItemKind::Trail, price: 200, color: [220, 244, 202], hat: None },
     ShopItem { id: "trail_rainbow", name: "Rainbow Trail", kind: ItemKind::Trail, price: 600, color: [236, 72, 153], hat: None },
 ];
 

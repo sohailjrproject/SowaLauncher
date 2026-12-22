@@ -312,7 +312,7 @@ async fn main() {
                 let obj = "o Crystal\nv 0 3 0\nv -1.4 0.8 0\nv 1.4 0.8 0\nv 0 0.8 -1.4\nv 0 0.8 1.4\nv 0 -1.6 0\nusemtl gem\nf 1 2 3\nf 1 3 5\nf 1 5 4\nf 1 4 2\nf 6 3 2\nf 6 5 3\nf 6 4 5\nf 6 2 4\n";
                 let of = dir.join("sowa_crystal.obj");
                 let _ = std::fs::write(&of, obj);
-                let _ = std::fs::write(dir.join("sowa_crystal.mtl"), "newmtl gem\nKd 0.45 0.36 1.0\n");
+                let _ = std::fs::write(dir.join("sowa_crystal.mtl"), "newmtl gem\nKd 0.77 0.91 0.66\n");
                 ed.do_import(&of);
                 if let Some(b) = ed.place.blocks.last_mut() {
                     b.pos = [10.0, 3.0, -8.0];
@@ -437,7 +437,7 @@ async fn main() {
                 ed.do_import(path);
             }
         }
-        let over_viewport = mx > 220.0 && mx < sw - 316.0 && my > 124.0 && my < sh - 50.0
+        let over_viewport = mx > 222.0 && mx < sw - 318.0 && my > 128.0 && my < sh - 86.0
             && !ed.show_publish && !ed.show_load && !ed.show_login;
         if over_viewport {
             let (_, wy) = mouse_wheel();
@@ -701,18 +701,22 @@ async fn main() {
         }
         set_default_camera();
 
-        // ---------- top ribbon: menu tabs + grouped tools (Studio layout) ----------
-        draw_rectangle(0.0, 0.0, sw, 118.0, ui::SIDEBAR);
-        draw_rectangle(0.0, 118.0, sw, 1.0, ui::BORDER);
-        ui::logo(12.0, 10.0, 38.0);
-        ui::label(58.0, 36.0, "Sowa Studios", 21.0, ui::TEXT);
-        ui::label(58.0, 54.0, &ed.place.name.clone(), 15.0, ui::ACCENT2);
+        // ---------- floating panels on black: ribbon, toolbox,
+        // rounded viewport frame, explorer, bottom bar ----------
+        draw_rectangle(212.0, 118.0, 10.0, sh - 118.0, ui::BG);
+        draw_rectangle(sw - 318.0, 118.0, 10.0, sh - 118.0, ui::BG);
+        draw_rectangle(0.0, sh - 84.0, sw, 84.0, ui::BG);
+        ui::corner_cut(220.0, 126.0, sw - 536.0, sh - 210.0, 16.0, ui::BG, ui::BG);
+        ui::floating_panel(8.0, 8.0, sw - 16.0, 110.0);
+        ui::logo(18.0, 14.0, 38.0);
+        ui::heading2(64.0, 38.0, "Sowa", "Studios", 21.0);
+        ui::label(64.0, 56.0, &ed.place.name.clone(), 15.0, ui::ACCENT2);
         // menu tabs
         for (i, name) in ["Home", "Model", "Test", "View"].iter().enumerate() {
             let tx = 210.0 + i as f32 * 86.0;
             let active = ed.tab == i;
             if active {
-                ui::rounded(tx, 10.0, 78.0, 40.0, 10.0, Color::new(0.369, 0.416, 0.824, 0.28));
+                ui::rounded(tx, 10.0, 78.0, 40.0, 11.0, Color::new(0.145, 0.145, 0.145, 1.0));
                 ui::rounded(tx + 14.0, 46.0, 50.0, 3.0, 1.5, ui::ACCENT);
             }
             if ui::button(tx, 10.0, 78.0, 40.0, name, false) {
@@ -896,7 +900,7 @@ async fn main() {
             ui::centered(sw / 2.0, 148.0, "ERASE: click one object to delete it  -  ESC cancels", 18.0, WHITE);
         }
         // ---------- left: Toolbox (objects / templates / color) ----------
-        ui::panel(8.0, 126.0, 204.0, sh - 182.0);
+        ui::panel(8.0, 126.0, 204.0, sh - 210.0);
         ui::icon(ui::IconKind::Wrench, 30.0, 148.0, 20.0, ui::ACCENT2);
         ui::label(46.0, 155.0, "TOOLBOX", 18.0, ui::TEXT);
         for (i, name) in ["Objects", "Templates"].iter().enumerate() {
@@ -919,6 +923,7 @@ async fn main() {
                 let y = 208.0 + i as f32 * 52.0;
                 if y + 46.0 < sh - 60.0 {
                     ui::game_art(16.0, y, 64.0, 46.0, name);
+                    ui::corner_cut(16.0, y, 64.0, 46.0, 8.0, ui::CARD, ui::CARD);
                     if ui::button_left(86.0, y, 118.0, 46.0, name, false, 10.0) {
                         ed.set_place(make(), &format!("{name} template loaded. Undo brings your old place back."));
                     }
@@ -972,7 +977,7 @@ async fn main() {
         }
         // ---------- right panel: explorer + properties ----------
         let rx = sw - 308.0;
-        ui::panel(rx, 126.0, 298.0, sh - 182.0);
+        ui::panel(rx, 126.0, 298.0, sh - 210.0);
         ui::icon(ui::IconKind::Layers, rx + 24.0, 145.0, 19.0, ui::ACCENT2);
         ui::label(rx + 40.0, 152.0, &format!("EXPLORER ({})", ed.place.blocks.len()), 18.0, ui::TEXT);
         // Explorer list (scroll with wheel over panel)
@@ -999,13 +1004,13 @@ async fn main() {
             ed.color = ed.place.blocks[i].color;
             ed.tool = Tool::Select; // picking in Explorer never arms Erase/Place
         }
-        draw_rectangle(rx + 10.0, 324.0, 278.0, 2.0, Color::new(1.0, 1.0, 1.0, 0.15));
-        ui::icon(ui::IconKind::Gear, rx + 24.0, 341.0, 19.0, ui::ACCENT2);
-        ui::label(rx + 40.0, 348.0, "PROPERTIES", 18.0, ui::TEXT);
+        draw_rectangle(rx + 10.0, 314.0, 278.0, 2.0, Color::new(1.0, 1.0, 1.0, 0.15));
+        ui::icon(ui::IconKind::Gear, rx + 24.0, 330.0, 19.0, ui::ACCENT2);
+        ui::label(rx + 40.0, 337.0, "PROPERTIES", 18.0, ui::TEXT);
         if let Some(i) = ed.selected {
             if i < ed.place.blocks.len() {
                 // Rename + text fields
-                if ui::text_field(rx + 14.0, 356.0, 270.0, 34.0, &ed.place.blocks[i].name.clone(), "Object name", ed.focus == Focus::ObjName) {
+                if ui::text_field(rx + 14.0, 344.0, 270.0, 32.0, &ed.place.blocks[i].name.clone(), "Object name", ed.focus == Focus::ObjName) {
                     ed.focus = Focus::ObjName;
                 }
                 if ed.focus == Focus::ObjName {
@@ -1013,7 +1018,7 @@ async fn main() {
                     ui::edit_text(&mut n, 32);
                     ed.place.blocks[i].name = n;
                 }
-                if ui::text_field(rx + 14.0, 396.0, 270.0, 34.0, &ed.place.blocks[i].text.clone(), "Sign/NPC text or door link", ed.focus == Focus::ObjText) {
+                if ui::text_field(rx + 14.0, 380.0, 270.0, 32.0, &ed.place.blocks[i].text.clone(), "Sign/NPC text or door link", ed.focus == Focus::ObjText) {
                     ed.focus = Focus::ObjText;
                 }
                 if ed.focus == Focus::ObjText {
@@ -1025,47 +1030,47 @@ async fn main() {
                     let b = &ed.place.blocks[i];
                     (b.pos, b.size, b.kind)
                 };
-                ui::label(rx + 14.0, 450.0, &format!("{}  pos {:.1},{:.1},{:.1}", kind.label(), pos[0], pos[1], pos[2]), 16.0, ui::MUTED);
-                ui::label(rx + 14.0, 468.0, &format!("size {:.1} x {:.1} x {:.1}", size[0], size[1], size[2]), 16.0, ui::MUTED);
+                ui::label(rx + 14.0, 430.0, &format!("{}  pos {:.1},{:.1},{:.1}", kind.label(), pos[0], pos[1], pos[2]), 16.0, ui::MUTED);
+                ui::label(rx + 14.0, 448.0, &format!("size {:.1} x {:.1} x {:.1}", size[0], size[1], size[2]), 16.0, ui::MUTED);
                 // Move / resize mini grids
                 let moves: [(&str, usize, f32); 6] = [("X-", 0, -1.0), ("X+", 0, 1.0), ("Y-", 1, -1.0), ("Y+", 1, 1.0), ("Z-", 2, -1.0), ("Z+", 2, 1.0)];
                 for (k, (name, axis_i, d)) in moves.iter().enumerate() {
-                    if ui::button(rx + 14.0 + k as f32 * 46.0, 476.0, 42.0, 30.0, name, false) {
+                    if ui::button(rx + 14.0 + k as f32 * 46.0, 456.0, 42.0, 28.0, name, false) {
                         ed.place.blocks[i].pos[*axis_i] += d;
                     }
                 }
                 let resizes: [(&str, usize, f32); 6] = [("W-", 0, -1.0), ("W+", 0, 1.0), ("H-", 1, -1.0), ("H+", 1, 1.0), ("D-", 2, -1.0), ("D+", 2, 1.0)];
                 for (k, (name, axis_i, d)) in resizes.iter().enumerate() {
-                    if ui::button(rx + 14.0 + k as f32 * 46.0, 510.0, 42.0, 30.0, name, false) {
+                    if ui::button(rx + 14.0 + k as f32 * 46.0, 488.0, 42.0, 28.0, name, false) {
                         let b = &mut ed.place.blocks[i];
                         b.size[*axis_i] = (b.size[*axis_i] + d).clamp(0.4, 60.0);
                     }
                 }
                 // Shape + material cycle buttons
                 let shape = ed.place.blocks[i].shape;
-                if ui::button(rx + 14.0, 546.0, 132.0, 32.0, &format!("Shape: {}", shape.label()), false) {
+                if ui::button(rx + 14.0, 520.0, 132.0, 30.0, &format!("Shape: {}", shape.label()), false) {
                     let idx = Shape::ALL.iter().position(|s| *s == shape).unwrap_or(0);
                     ed.place.blocks[i].shape = Shape::ALL[(idx + 1) % Shape::ALL.len()];
                 }
                 let mat = ed.place.blocks[i].material;
-                if ui::button(rx + 152.0, 546.0, 132.0, 32.0, &format!("{}", mat.label()), false) {
+                if ui::button(rx + 152.0, 520.0, 132.0, 30.0, &format!("{}", mat.label()), false) {
                     let idx = Material::ALL.iter().position(|m| *m == mat).unwrap_or(0);
                     ed.place.blocks[i].material = Material::ALL[(idx + 1) % Material::ALL.len()];
                 }
                 // Toggles row
                 let collide = ed.place.blocks[i].collide;
-                if ui::button(rx + 14.0, 582.0, 86.0, 32.0, if collide { "Collide: ON" } else { "No collide" }, collide) {
+                if ui::button(rx + 14.0, 554.0, 86.0, 30.0, if collide { "Collide: ON" } else { "No collide" }, collide) {
                     ed.place.blocks[i].collide = !collide;
                 }
                 let anchored = ed.place.blocks[i].anchored;
-                if ui::button(rx + 104.0, 582.0, 86.0, 32.0, if anchored { "Anchored" } else { "Loose" }, anchored) {
+                if ui::button(rx + 104.0, 554.0, 86.0, 30.0, if anchored { "Anchored" } else { "Loose" }, anchored) {
                     ed.place.blocks[i].anchored = !anchored;
                 }
-                if ui::button(rx + 194.0, 582.0, 90.0, 32.0, &format!("Rot {} deg", ed.place.blocks[i].rotation as i32), false) {
+                if ui::button(rx + 194.0, 554.0, 90.0, 30.0, &format!("Rot {} deg", ed.place.blocks[i].rotation as i32), false) {
                     ed.place.blocks[i].rotation = (ed.place.blocks[i].rotation + 45.0) % 360.0;
                 }
                 // Transparency + moving platform controls share a row
-                if ui::button(rx + 14.0, 618.0, 132.0, 32.0, &format!("Ghost {:.0}%", ed.place.blocks[i].transparency * 100.0), false) {
+                if ui::button(rx + 14.0, 588.0, 132.0, 30.0, &format!("Ghost {:.0}%", ed.place.blocks[i].transparency * 100.0), false) {
                     let t = ed.place.blocks[i].transparency + 0.25;
                     ed.place.blocks[i].transparency = if t > 0.76 { 0.0 } else { t };
                 }
@@ -1074,16 +1079,16 @@ async fn main() {
                         let b = &ed.place.blocks[i];
                         (b.axis, b.range, b.speed)
                     };
-                    if ui::button(rx + 152.0, 618.0, 132.0, 32.0, &format!("Axis {}", axis.label()), false) {
+                    if ui::button(rx + 152.0, 588.0, 132.0, 30.0, &format!("Axis {}", axis.label()), false) {
                         ed.place.blocks[i].axis = axis.next();
                     }
-                    if ui::button(rx + 14.0, sh - 92.0, 86.0, 30.0, "Range-", false) {
+                    if ui::button(rx + 14.0, sh - 98.0, 86.0, 28.0, "Range-", false) {
                         ed.place.blocks[i].range = (range - 1.0).clamp(1.0, 30.0);
                     }
-                    if ui::button(rx + 104.0, sh - 92.0, 86.0, 30.0, "Range+", false) {
+                    if ui::button(rx + 104.0, sh - 98.0, 86.0, 28.0, "Range+", false) {
                         ed.place.blocks[i].range = (range + 1.0).clamp(1.0, 30.0);
                     }
-                    if ui::button(rx + 194.0, sh - 92.0, 90.0, 30.0, &format!("Spd {speed:.1}+"), false) {
+                    if ui::button(rx + 194.0, sh - 98.0, 90.0, 28.0, &format!("Spd {speed:.1}+"), false) {
                         let s = ed.place.blocks[i].speed + 0.2;
                         ed.place.blocks[i].speed = if s > 3.0 { 0.2 } else { s };
                     }
@@ -1112,18 +1117,36 @@ async fn main() {
             }
         }
 
-        // ---------- status bar ----------
-        draw_rectangle(0.0, sh - 46.0, sw, 46.0, ui::SIDEBAR);
-        draw_rectangle(0.0, sh - 47.0, sw, 1.0, ui::BORDER);
-        ui::label(14.0, sh - 28.0, "OUTPUT", 14.0, ui::MUTED);
-        ui::label(14.0, sh - 8.0, &ed.status.clone(), 17.0, ui::TEXT);
+        // ---------- floating bottom bar: Output + Play circle ----------
+        ui::bottom_bar(10.0, sh - 74.0, sw - 20.0, 64.0);
+        ui::label(26.0, sh - 50.0, "OUTPUT", 13.0, ui::FAINT);
+        let mut status_shown = ed.status.clone();
+        let mut truncated = false;
+        while status_shown.len() > 8 && ui::text_width(&status_shown, 16.0) > sw / 2.0 - 130.0 {
+            status_shown.pop();
+            truncated = true;
+        }
+        if truncated {
+            status_shown.push_str("...");
+        }
+        ui::label(26.0, sh - 26.0, &status_shown, 16.0, ui::TEXT);
+        if ui::circle_primary(sw / 2.0, sh - 42.0, 26.0, ui::IconKind::Play) {
+            ed.player = Some(PlayerState::new(&ed.place));
+            ed.play_time = 0.0;
+            ed.won = false;
+            ed.mode = Mode::Playtest;
+            ed.cam.yaw = 0.0;
+            ed.cam.pitch = 0.32;
+            ed.cam.dist = 13.0;
+        }
+        ui::label(sw / 2.0 + 40.0, sh - 36.0, "Playtest", 16.0, ui::TEXT);
         let tool_name = match ed.tool {
             Tool::Select => "Select", Tool::Move => "Move", Tool::Scale => "Scale",
             Tool::Rotate => "Rotate", Tool::Place => "Place", Tool::Erase => "ERASE",
         };
         let info = format!("Tool: {}   Objects: {}   Ctrl+K commands", tool_name, ed.place.blocks.len());
-        let iw = ui::text_width(&info, 16.0);
-        ui::label(sw - iw - 16.0, sh - 16.0, &info, 16.0, if ed.tool == Tool::Erase { Color::new(1.0, 0.55, 0.5, 1.0) } else { ui::MUTED });
+        let iw = ui::text_width(&info, 15.0);
+        ui::label(sw - iw - 26.0, sh - 36.0, &info, 15.0, if ed.tool == Tool::Erase { Color::new(1.0, 0.55, 0.5, 1.0) } else { ui::MUTED });
 
         // ---------- publish dialog ----------
         if ed.show_publish {
@@ -1131,7 +1154,7 @@ async fn main() {
             let cx = sw / 2.0;
             let cy = sh / 2.0;
             ui::panel(cx - 300.0, cy - 240.0, 600.0, 480.0);
-            ui::centered(cx, cy - 185.0, "Publish your game", 36.0, ui::TEXT);
+            ui::heading2_centered(cx, cy - 185.0, "Publish", "Game", 38.0);
             ui::centered(
                 cx,
                 cy - 150.0,
@@ -1213,7 +1236,7 @@ async fn main() {
             let cx = sw / 2.0;
             let cy = sh / 2.0;
             ui::panel(cx - 260.0, cy - 220.0, 520.0, 440.0);
-            ui::centered(cx, cy - 165.0, "Sowa account", 36.0, ui::TEXT);
+            ui::heading2_centered(cx, cy - 165.0, "Sowa", "Account", 38.0);
             ui::centered(cx, cy - 132.0, "Same account as the Sowa player app.", 18.0, ui::MUTED);
             ui::label(cx - 210.0, cy - 92.0, "Username", 19.0, ui::MUTED);
             if ui::text_field(cx - 210.0, cy - 82.0, 420.0, 46.0, &ed.login_user.clone(), "Username", ed.focus == Focus::LoginUser) {
@@ -1278,7 +1301,7 @@ async fn main() {
             let cx = sw / 2.0;
             let cy = sh / 2.0;
             ui::panel(cx - 320.0, cy - 280.0, 640.0, 560.0);
-            ui::centered(cx, cy - 228.0, "Load a place", 34.0, ui::TEXT);
+            ui::heading2_centered(cx, cy - 228.0, "Load a", "Place", 36.0);
             let mut items: Vec<(String, Place)> = Vec::new();
             for p in ed.load_drafts() {
                 items.push((format!("Draft: {}", p.name), p));
@@ -1314,7 +1337,7 @@ async fn main() {
             let cx = sw / 2.0;
             let cy = sh / 2.0;
             ui::panel(cx - 340.0, cy - 210.0, 680.0, 420.0);
-            ui::centered(cx, cy - 158.0, "Import 3D", 34.0, ui::TEXT);
+            ui::heading2_centered(cx, cy - 158.0, "Import", "3D", 38.0);
             ui::centered(cx, cy - 124.0, "Roblox place/model (.rbxlx / .rbxmx) or Blender mesh (.obj / .gltf / .glb)", 17.0, ui::MUTED);
             ui::centered(cx, cy - 100.0, "Tip: you can also drag & drop the file straight onto this window.", 16.0, ui::MUTED);
             ui::label(cx - 300.0, cy - 58.0, "File path", 17.0, ui::MUTED);
@@ -1473,7 +1496,7 @@ fn playtest_frame(ed: &mut Editor, dt: f32) {
     let p = ed.player.as_ref().unwrap();
     ui::panel(16.0, 16.0, 360.0, 86.0);
     ui::icon(ui::IconKind::Play, 44.0, 40.0, 22.0, ui::ACCENT2);
-    ui::label(62.0, 48.0, "PLAYTEST", 24.0, ui::ACCENT2);
+    ui::heading2(62.0, 48.0, "Play", "Test", 24.0);
     ui::label(
         32.0,
         82.0,
@@ -1481,29 +1504,25 @@ fn playtest_frame(ed: &mut Editor, dt: f32) {
         21.0,
         Color::new(1.0, 0.85, 0.3, 1.0),
     );
-    if ui::button_icon_color(sw / 2.0 - 70.0, 14.0, 140.0, 46.0, ui::IconKind::Stop, "Stop", true, Some(ui::DANGER))
-        || is_key_pressed(KeyCode::Escape)
-    {
+    // floating bottom bar: status left, Stop circle center, restart right
+    ui::bottom_bar(10.0, sh - 74.0, sw - 20.0, 64.0);
+    ui::label(26.0, sh - 50.0, "OUTPUT", 13.0, ui::FAINT);
+    ui::label(26.0, sh - 26.0, "WASD move  |  SPACE jump  |  hold RIGHT MOUSE to orbit", 15.0, ui::TEXT);
+    if ui::circle_stop(sw / 2.0, sh - 42.0, 26.0) || is_key_pressed(KeyCode::Escape) {
         ed.mode = Mode::Edit;
         ed.status = "Playtest done. Keep building!".into();
     }
-    if ui::button(sw - 220.0, 76.0, 204.0, 44.0, "Restart test", false) {
+    ui::label(sw / 2.0 + 40.0, sh - 36.0, "Stop", 16.0, ui::TEXT);
+    if ui::button_icon_color(sw - 230.0, sh - 64.0, 204.0, 44.0, ui::IconKind::Redo, "Restart test", false, Some(ui::CARD)) {
         ed.player = Some(PlayerState::new(&ed.place));
         ed.play_time = 0.0;
         ed.won = false;
     }
-    ui::label(
-        16.0,
-        sh - 16.0,
-        "WASD move  |  SPACE jump  |  hold RIGHT MOUSE to orbit  |  ESC back to Studio",
-        18.0,
-        Color::new(0.1, 0.12, 0.2, 0.85),
-    );
     if let Some(msg) = &ed.player.as_ref().unwrap().message {
-        ui::centered(sw / 2.0, sh - 90.0, msg, 22.0, WHITE);
+        ui::centered(sw / 2.0, sh - 96.0, msg, 22.0, WHITE);
     }
     if ed.won {
-        ui::centered(sw / 2.0, 130.0, "YOU WIN! Your game works!", 44.0, Color::new(1.0, 0.85, 0.3, 1.0));
+        ui::heading2_centered(sw / 2.0, 130.0, "YOU WIN!", "Your game works!", 40.0);
     }
     let _ = Axis::X; // keep import used in all cfgs
 }

@@ -420,7 +420,7 @@ pub fn draw_place(place: &Place, t: f32, collected: Option<&[bool]>, selected: O
             draw_cube_wires(
                 center,
                 size + vec3(0.15, 0.15, 0.15),
-                Color::from_rgba(255, 235, 120, 255),
+                Color::from_rgba(220, 244, 202, 255),
             );
         }
     }

@@ -1,7 +1,9 @@
-//! Linear-grade UI primitives shared by Sowa + Sowa Studios (v0.6):
-//! near-black canvas, surface ladder, hairline borders, one rationed
-//! indigo accent, Inter typography, dense calm rows, keyboard-first.
-//! Inspired by Linear's design language; original Sowa mark + layout.
+//! Liner-style UI primitives shared by Sowa + Sowa Studios (v0.7):
+//! pure-black canvas, floating rounded panels, slim icon rail, a
+//! floating bottom bar with a big pistachio circular primary button,
+//! huge two-tone headings, halftone-dot art, glassy secondary buttons.
+//! Design language adapted from the Liner music app; original Sowa
+//! mark, names and artwork only.
 
 use macroquad::prelude::*;
 use std::cell::RefCell;
@@ -86,22 +88,26 @@ fn draw_t(text: &str, x: f32, y: f32, size: f32, color: Color) {
     });
 }
 
-// Linear surface ladder: canvas -> sidebar -> panel -> card -> raised.
-pub const BG: Color = Color::new(0.031, 0.035, 0.039, 1.0); // #08090A
-pub const INK: Color = BG;
-pub const SIDEBAR: Color = Color::new(0.059, 0.063, 0.067, 1.0); // #0F1011
-pub const PANEL: Color = Color::new(0.078, 0.082, 0.086, 1.0); // #141516
-pub const CARD: Color = Color::new(0.098, 0.102, 0.106, 1.0); // #191A1B
-pub const PANEL2: Color = Color::new(0.125, 0.129, 0.137, 1.0); // #202123
-pub const HOVER: Color = Color::new(0.161, 0.169, 0.180, 1.0); // #292B2E
-pub const ACCENT: Color = Color::new(0.369, 0.416, 0.824, 1.0); // #5E6AD2
-pub const ACCENT_HOVER: Color = Color::new(0.443, 0.439, 1.0, 1.0); // #7170FF
-pub const ACCENT2: Color = Color::new(0.443, 0.439, 1.0, 1.0);
-pub const TEXT: Color = Color::new(0.969, 0.973, 0.973, 1.0); // #F7F8F8
-pub const MUTED: Color = Color::new(0.541, 0.561, 0.596, 1.0); // #8A8F98
-pub const FAINT: Color = Color::new(0.392, 0.408, 0.443, 1.0); // #646871
-pub const BORDER: Color = Color::new(1.0, 1.0, 1.0, 0.07); // hairline
-pub const GREEN: Color = Color::new(0.290, 0.871, 0.502, 1.0);
+// Liner tokens: pure black canvas, floating #0a0a0a panel, elevated
+// #141414, panel #1a1a1a, pistachio accent, white 70%/45% text.
+pub const BG: Color = Color::new(0.0, 0.0, 0.0, 1.0); // #000000
+pub const INK: Color = Color::new(0.063, 0.078, 0.051, 1.0); // #10140d on pistachio
+pub const ON_ACCENT: Color = INK;
+pub const SIDEBAR: Color = Color::new(0.0, 0.0, 0.0, 1.0); // rail sits on black
+pub const PANEL: Color = Color::new(0.039, 0.039, 0.039, 1.0); // #0a0a0a floating
+pub const CARD: Color = Color::new(0.078, 0.078, 0.078, 1.0); // #141414 elevated
+pub const PANEL2: Color = Color::new(0.102, 0.102, 0.102, 1.0); // #1a1a1a
+pub const GLASS: Color = Color::new(1.0, 1.0, 1.0, 0.08); // glassy secondary
+pub const GLASS_HOVER: Color = Color::new(1.0, 1.0, 1.0, 0.14);
+pub const HOVER: Color = Color::new(0.149, 0.149, 0.149, 1.0); // #262626
+pub const ACCENT: Color = Color::new(0.863, 0.957, 0.792, 1.0); // #dcf4ca pistachio
+pub const ACCENT_HOVER: Color = Color::new(0.933, 0.984, 0.875, 1.0); // #eefbdf
+pub const ACCENT2: Color = Color::new(0.769, 0.910, 0.659, 1.0); // #c4e8a8
+pub const TEXT: Color = Color::new(1.0, 1.0, 1.0, 1.0);
+pub const MUTED: Color = Color::new(0.70, 0.70, 0.70, 1.0); // white 70%
+pub const FAINT: Color = Color::new(0.45, 0.45, 0.45, 1.0); // white 45%
+pub const BORDER: Color = Color::new(1.0, 1.0, 1.0, 0.08); // white 8%
+pub const GREEN: Color = Color::new(0.494, 0.910, 0.537, 1.0);
 pub const GOLD: Color = Color::new(0.984, 0.749, 0.141, 1.0); // Sowas coin
 
 pub fn lerp_color(a: Color, b: Color, t: f32) -> Color {
@@ -166,13 +172,170 @@ pub fn rounded_lines(x: f32, y: f32, w: f32, h: f32, r: f32, color: Color) {
 }
 
 pub fn panel(x: f32, y: f32, w: f32, h: f32) {
-    rounded(x, y, w, h, 12.0, PANEL);
-    rounded_lines(x, y, w, h, 12.0, BORDER);
+    rounded(x, y, w, h, 16.0, CARD);
+    rounded_lines(x, y, w, h, 16.0, BORDER);
+}
+
+/// The big floating content panel inset from the window edges.
+pub fn floating_panel(x: f32, y: f32, w: f32, h: f32) {
+    rounded(x, y, w, h, 18.0, PANEL);
+    rounded_lines(x, y, w, h, 18.0, BORDER);
+}
+
+/// Floating bottom player-bar style bar.
+pub fn bottom_bar(x: f32, y: f32, w: f32, h: f32) {
+    rounded(x, y, w, h, 16.0, Color::new(0.051, 0.051, 0.051, 1.0));
+    rounded_lines(x, y, w, h, 16.0, BORDER);
 }
 
 pub fn card(x: f32, y: f32, w: f32, h: f32) {
-    rounded(x, y, w, h, 10.0, CARD);
-    rounded_lines(x, y, w, h, 10.0, BORDER);
+    rounded(x, y, w, h, 14.0, PANEL2);
+    rounded_lines(x, y, w, h, 14.0, BORDER);
+}
+
+/// Huge two-tone heading: first part white, second part pistachio.
+/// Returns total width. Tight tracking via slight overlap of the gap.
+pub fn heading2(x: f32, y: f32, first: &str, second: &str, size: f32) -> f32 {
+    draw_t(first, x, y, size, TEXT);
+    let w1 = text_width(first, size);
+    if second.is_empty() {
+        return w1;
+    }
+    let gap = size * 0.28;
+    draw_t(second, x + w1 + gap, y, size, ACCENT);
+    w1 + gap + text_width(second, size)
+}
+
+pub fn heading2_width(first: &str, second: &str, size: f32) -> f32 {
+    let w1 = text_width(first, size);
+    if second.is_empty() { w1 } else { w1 + size * 0.28 + text_width(second, size) }
+}
+
+pub fn heading2_centered(cx: f32, y: f32, first: &str, second: &str, size: f32) {
+    let w = heading2_width(first, second, size);
+    heading2(cx - w / 2.0, y, first, second, size);
+}
+
+/// Soft radial glow (layered translucent discs, no blur available).
+pub fn glow(cx: f32, cy: f32, r: f32, color: Color) {
+    for i in (1..=28).rev() {
+        let t = i as f32 / 28.0;
+        let a = 0.011 * (1.0 - t) + 0.0012;
+        draw_circle(cx, cy, r * t, Color::new(color.r, color.g, color.b, a));
+    }
+}
+
+/// Halftone dot field: dots grow toward the middle of the ellipse and
+/// fade at the edges, like printed halftone art.
+pub fn halftone(cx: f32, cy: f32, rx: f32, ry: f32, color: Color) {
+    let step = 13.0;
+    let mut yy = cy - ry;
+    let mut row = 0;
+    while yy <= cy + ry {
+        let mut xx = cx - rx + if row % 2 == 0 { 0.0 } else { step / 2.0 };
+        while xx <= cx + rx {
+            let dx = (xx - cx) / rx;
+            let dy = (yy - cy) / ry;
+            let d = (dx * dx + dy * dy).sqrt();
+            if d < 1.0 {
+                let wave = 0.72 + 0.28 * ((xx * 0.021) + (yy * 0.017)).sin();
+                let r = (1.0 - d).powf(0.65) * 4.4 * wave;
+                if r > 0.45 {
+                    draw_circle(xx, yy, r, Color::new(color.r, color.g, color.b, 0.85));
+                }
+            }
+            xx += step;
+        }
+        yy += step * 0.92;
+        row += 1;
+    }
+}
+
+/// Halftone overlay clipped to a rect (dot grid, fading diagonally).
+pub fn halftone_rect(x: f32, y: f32, w: f32, h: f32, color: Color, alpha: f32) {
+    let step = 11.0;
+    let mut yy = y + 6.0;
+    let mut row = 0;
+    while yy < y + h - 4.0 {
+        let mut xx = x + 6.0 + if row % 2 == 0 { 0.0 } else { step / 2.0 };
+        while xx < x + w - 4.0 {
+            let t = ((xx - x) / w + (yy - y) / h) / 2.0;
+            let r = 0.7 + t * 2.5;
+            draw_circle(xx, yy, r, Color::new(color.r, color.g, color.b, alpha * (0.35 + 0.65 * t)));
+            xx += step;
+        }
+        yy += step * 0.92;
+        row += 1;
+    }
+}
+
+/// Cut the four corners of a square-art rect to radius r by painting
+/// the background color over the corner squares outside the arc.
+pub fn corner_cut(x: f32, y: f32, w: f32, h: f32, r: f32, top: Color, bottom: Color) {
+    let corners = [
+        (x, y, x + r, y + r, std::f32::consts::PI, top),
+        (x + w, y, x + w - r, y + r, -std::f32::consts::FRAC_PI_2, top),
+        (x + w, y + h, x + w - r, y + h - r, 0.0, bottom),
+        (x, y + h, x + r, y + h - r, std::f32::consts::FRAC_PI_2, bottom),
+    ];
+    for (sx, sy, cx, cy, start, color) in corners {
+        // polygon: corner square outline minus quarter arc
+        let mut pts = vec![vec2(sx, sy)];
+        // walk the two outer edges to the arc ends
+        let steps = 8;
+        for i in 0..=steps {
+            let a = start + (i as f32 / steps as f32) * std::f32::consts::FRAC_PI_2;
+            pts.push(vec2(cx + a.cos() * r, cy + a.sin() * r));
+        }
+        // fan from the square corner
+        for i in 1..pts.len() - 1 {
+            draw_triangle(pts[0], pts[i], pts[i + 1], color);
+        }
+    }
+    rounded_lines(x, y, w, h, r, Color::new(1.0, 1.0, 1.0, 0.10));
+}
+
+/// Big pistachio circular primary button (bottom-bar center).
+pub fn circle_primary(cx: f32, cy: f32, r: f32, kind: IconKind) -> bool {
+    let hov = hovered(cx - r, cy - r, r * 2.0, r * 2.0);
+    let down = hov && is_mouse_button_down(MouseButton::Left);
+    let (ht, pt) = control_anim(cx - r, cy - r, r * 2.0, r * 2.0, "circle-primary", hov, down);
+    let rr = r * (1.0 - 0.04 * pt) * (1.0 + 0.03 * ht);
+    draw_circle(cx, cy + 3.0, rr, Color::new(0.0, 0.0, 0.0, 0.45));
+    draw_circle(cx, cy, rr, lerp_color(ACCENT, ACCENT_HOVER, ht));
+    icon(kind, cx + if kind == IconKind::Play { 2.0 } else { 0.0 }, cy, rr * 0.92, ON_ACCENT);
+    click_in(cx - r, cy - r, r * 2.0, r * 2.0)
+}
+
+/// Red circular Stop button (Studios playtest bottom bar).
+pub fn circle_stop(cx: f32, cy: f32, r: f32) -> bool {
+    let hov = hovered(cx - r, cy - r, r * 2.0, r * 2.0);
+    draw_circle(cx, cy + 3.0, r, Color::new(0.0, 0.0, 0.0, 0.45));
+    draw_circle(cx, cy, r, if hov { Color::new(0.86, 0.24, 0.24, 1.0) } else { DANGER });
+    icon(IconKind::Stop, cx, cy, r * 0.85, TEXT);
+    click_in(cx - r, cy - r, r * 2.0, r * 2.0)
+}
+
+/// Glassy circular icon button for the bottom bar / rail.
+pub fn circle_glass(cx: f32, cy: f32, r: f32, kind: IconKind, active: bool) -> bool {
+    let hov = hovered(cx - r, cy - r, r * 2.0, r * 2.0);
+    let bg = if active { Color::new(1.0, 1.0, 1.0, 0.16) } else if hov { GLASS_HOVER } else { GLASS };
+    draw_circle(cx, cy, r, bg);
+    icon(kind, cx, cy, r * 1.05, if active { TEXT } else { MUTED });
+    click_in(cx - r, cy - r, r * 2.0, r * 2.0)
+}
+
+/// Slim-rail nav button: active = filled dark rounded square, white
+/// icon; inactive = gray icon on black.
+pub fn rail_button(cx: f32, cy: f32, kind: IconKind, active: bool) -> bool {
+    let (x, y, w, h) = (cx - 22.0, cy - 22.0, 44.0, 44.0);
+    if active {
+        rounded(x, y, w, h, 12.0, Color::new(0.122, 0.122, 0.122, 1.0));
+    } else if hovered(x, y, w, h) {
+        rounded(x, y, w, h, 12.0, GLASS);
+    }
+    icon(kind, cx, cy, 25.0, if active { TEXT } else { FAINT });
+    click_in(x, y, w, h)
 }
 
 pub fn hovered(x: f32, y: f32, w: f32, h: f32) -> bool {
@@ -188,13 +351,13 @@ pub fn button(x: f32, y: f32, w: f32, h: f32, label: &str, accent: bool) -> bool
     let scale = if w <= 200.0 { 1.0 - 0.03 * pt } else { 1.0 };
     let (bw, bh) = (w * scale, h * scale);
     let (bx, by) = (x + (w - bw) / 2.0, y + (h - bh) / 2.0);
-    let base = if accent { ACCENT } else { PANEL2 };
-    let hover_c = if accent { ACCENT_HOVER } else { HOVER };
+    let base = if accent { ACCENT } else { GLASS };
+    let hover_c = if accent { ACCENT_HOVER } else { GLASS_HOVER };
     let mut bg = lerp_color(base, hover_c, ht);
     if pt > 0.0 {
-        bg = lerp_color(bg, INK, 0.16 * pt);
+        bg = lerp_color(bg, INK, 0.14 * pt);
     }
-    let r = (bh / 2.0).min(8.0);
+    let r = (bh / 2.0).min(11.0);
     rounded(bx, by, bw, bh, r, bg);
     if !accent {
         rounded_lines(bx, by, bw, bh, r, BORDER);
@@ -204,7 +367,7 @@ pub fn button(x: f32, y: f32, w: f32, h: f32, label: &str, accent: bool) -> bool
         size -= 1.0;
     }
     let tw = text_width(label, size);
-    draw_t(label, x + (w - tw) / 2.0, y + h / 2.0 + size * 0.36, size, TEXT);
+    draw_t(label, x + (w - tw) / 2.0, y + h / 2.0 + size * 0.36, size, if accent { ON_ACCENT } else { TEXT });
     click_in(x, y, w, h)
 }
 
@@ -244,7 +407,7 @@ pub fn button_left(x: f32, y: f32, w: f32, h: f32, label: &str, accent: bool, pa
     while size > 12.0 && text_width(label, size) > w - pad - 8.0 {
         size -= 1.0;
     }
-    draw_t(label, x + pad, y + h / 2.0 + size * 0.36, size, TEXT);
+    draw_t(label, x + pad, y + h / 2.0 + size * 0.36, size, if accent { ON_ACCENT } else { TEXT });
     clicked
 }
 
@@ -252,10 +415,9 @@ pub fn nav_item(x: f32, y: f32, w: f32, label: &str, active: bool) -> bool {
     let h = 44.0;
     let hov = hovered(x, y, w, h);
     if active {
-        rounded(x, y, w, h, 12.0, Color::new(0.369, 0.416, 0.824, 0.18));
-        rounded(x, y + 10.0, 4.0, h - 20.0, 2.0, ACCENT);
+        rounded(x, y, w, h, 12.0, Color::new(0.122, 0.122, 0.122, 1.0));
     } else if hov {
-        rounded(x, y, w, h, 12.0, Color::new(1.0, 1.0, 1.0, 0.05));
+        rounded(x, y, w, h, 12.0, GLASS);
     }
     draw_t(label, x + 20.0, y + h / 2.0 + 7.0, 20.0, if active { TEXT } else { MUTED });
     click_in(x, y, w, h)
@@ -283,7 +445,7 @@ pub fn centered_fit(x_center: f32, y: f32, text: &str, size: f32, max_w: f32, co
 pub fn chip(x: f32, y: f32, text: &str, fg: Color) -> f32 {
     let tw = text_width(text, 15.0);
     let w = tw + 20.0;
-    rounded(x, y, w, 26.0, 13.0, Color::new(0.0, 0.0, 0.0, 0.45));
+    rounded(x, y, w, 26.0, 13.0, Color::new(0.0, 0.0, 0.0, 0.55));
     draw_t(text, x + 10.0, y + 18.0, 15.0, fg);
     w
 }
@@ -315,12 +477,12 @@ fn hash_str(s: &str) -> u32 {
 pub fn game_thumb(x: f32, y: f32, w: f32, h: f32, seed_name: &str) {
     let hash = hash_str(seed_name);
     let palettes: [(Color, Color); 6] = [
-        (Color::new(0.486, 0.361, 1.0, 1.0), Color::new(0.176, 0.831, 0.749, 1.0)),
+        (Color::new(0.145, 0.220, 0.110, 1.0), Color::new(0.769, 0.910, 0.659, 1.0)),
         (Color::new(0.984, 0.573, 0.235, 1.0), Color::new(0.937, 0.267, 0.267, 1.0)),
         (Color::new(0.220, 0.741, 0.973, 1.0), Color::new(0.290, 0.871, 0.502, 1.0)),
-        (Color::new(0.925, 0.282, 0.600, 1.0), Color::new(0.486, 0.361, 1.0, 1.0)),
-        (Color::new(0.055, 0.647, 0.914, 1.0), Color::new(0.486, 0.361, 1.0, 1.0)),
-        (Color::new(0.961, 0.620, 0.043, 1.0), Color::new(0.984, 0.573, 0.235, 1.0)),
+        (Color::new(0.925, 0.282, 0.600, 1.0), Color::new(0.984, 0.573, 0.235, 1.0)),
+        (Color::new(0.055, 0.420, 0.640, 1.0), Color::new(0.220, 0.741, 0.973, 1.0)),
+        (Color::new(0.961, 0.620, 0.043, 1.0), Color::new(0.863, 0.957, 0.792, 1.0)),
     ];
     let (c1, c2) = palettes[(hash % 6) as usize];
     let bands = 12;
@@ -340,12 +502,38 @@ pub fn game_thumb(x: f32, y: f32, w: f32, h: f32, seed_name: &str) {
         rounded(bx, by, s, s, 5.0, Color::new(1.0, 1.0, 1.0, 0.20));
         rounded(bx, by, s, s * 0.45, 5.0, Color::new(1.0, 1.0, 1.0, 0.16));
     }
+    halftone_rect(x, y, w, h, Color::new(0.0, 0.0, 0.0, 1.0), 0.30);
     if let Some(ch) = seed_name.chars().next() {
         let s = ch.to_uppercase().to_string();
         let fs = h * 0.72;
         let tw = text_width(&s, fs);
-        draw_t(&s, x + w - tw - 14.0, y + h - 12.0, fs, Color::new(1.0, 1.0, 1.0, 0.28));
+        draw_t(&s, x + w - tw - 14.0, y + h - 12.0, fs, Color::new(1.0, 1.0, 1.0, 0.30));
     }
+}
+
+/// Dominant art color for a game name (detail-page color wash).
+pub fn art_color(seed_name: &str) -> Color {
+    let hash = hash_str(seed_name);
+    let cols = [
+        Color::new(0.16, 0.42, 0.62, 1.0),
+        Color::new(0.62, 0.30, 0.12, 1.0),
+        Color::new(0.12, 0.38, 0.28, 1.0),
+        Color::new(0.10, 0.45, 0.50, 1.0),
+        Color::new(0.45, 0.22, 0.35, 1.0),
+    ];
+    cols[(hash % 5) as usize]
+}
+
+/// Color-washed header gradient fading into the floating panel.
+pub fn wash_header(x: f32, y: f32, w: f32, h: f32, color: Color) {
+    let bands = 28;
+    for i in 0..bands {
+        let t = i as f32 / bands as f32;
+        let c = lerp_color(color, PANEL, (t * 1.15).min(1.0).powf(1.25));
+        draw_rectangle(x, y + t * h, w, h / bands as f32 + 1.0, c);
+    }
+    glow(x + w * 0.78, y + h * 0.30, h * 0.85, color);
+    halftone(x + w * 0.82, y + h * 0.42, w * 0.20, h * 0.42, ACCENT);
 }
 
 pub fn progress(x: f32, y: f32, w: f32, frac: f32) {
@@ -355,10 +543,10 @@ pub fn progress(x: f32, y: f32, w: f32, frac: f32) {
 }
 
 pub fn text_field(x: f32, y: f32, w: f32, h: f32, value: &str, hint: &str, focused: bool) -> bool {
-    rounded(x, y, w, h, 8.0, SIDEBAR);
-    rounded_lines(x, y, w, h, 8.0, if focused { ACCENT } else { BORDER });
+    rounded(x, y, w, h, 11.0, CARD);
+    rounded_lines(x, y, w, h, 11.0, if focused { ACCENT2 } else { BORDER });
     if focused {
-        rounded_lines(x - 2.0, y - 2.0, w + 4.0, h + 4.0, 10.0, Color::new(0.443, 0.439, 1.0, 0.55));
+        rounded_lines(x - 2.0, y - 2.0, w + 4.0, h + 4.0, 13.0, Color::new(0.769, 0.910, 0.659, 0.45));
     }
     let mut shown = value.to_string();
     while shown.len() > 1 && text_width(&shown, 20.0) > w - 28.0 {
@@ -371,7 +559,7 @@ pub fn text_field(x: f32, y: f32, w: f32, h: f32, value: &str, hint: &str, focus
     }
     if focused && (get_time() * 2.0) as i64 % 2 == 0 {
         let tw = text_width(&shown, 20.0);
-        draw_rectangle(x + 16.0 + tw, y + 9.0, 2.0, h - 18.0, ACCENT2);
+        draw_rectangle(x + 16.0 + tw, y + 9.0, 2.0, h - 18.0, ACCENT);
     }
     click_in(x, y, w, h)
 }
@@ -468,28 +656,28 @@ pub fn spinner(cx: f32, cy: f32, r: f32) {
     for i in 0..10 {
         let a = t * 6.0 - i as f32 * 0.32;
         let alpha = 1.0 - i as f32 / 10.0;
-        draw_circle(cx + a.cos() * r, cy + a.sin() * r, 3.2, Color::new(1.0, 1.0, 1.0, alpha * 0.9));
+        draw_circle(cx + a.cos() * r, cy + a.sin() * r, 3.2, Color::new(ACCENT.r, ACCENT.g, ACCENT.b, alpha * 0.95));
     }
 }
 
 // ---------- logo, icons, real thumbnails (v0.5) ----------
 
-pub const PLAY_GREEN: Color = Color::new(0.0, 0.478, 0.302, 1.0); // white text >= 4.5:1
-pub const PLAY_GREEN_HOVER: Color = Color::new(0.0, 0.557, 0.357, 1.0);
+pub const PLAY_GREEN: Color = ACCENT; // pistachio play pill, near-black text
+pub const PLAY_GREEN_HOVER: Color = ACCENT_HOVER;
 pub const DANGER: Color = Color::new(0.780, 0.161, 0.161, 1.0);
 
-/// Original Sowa mark, Linear-grade: indigo rounded square, geometric
-/// white "S" built from three bars + two stems. Reads at 16px, no
-/// gradients, no borrowed shapes.
+/// Original Sowa mark recolored for the Liner look: pistachio rounded
+/// square, near-black geometric "S" (three bars + two stems, shape
+/// unchanged from v0.5). Reads at 16px, no borrowed shapes.
 pub fn logo(x: f32, y: f32, size: f32) {
     let s = size;
-    rounded(x, y, s, s, s * 0.24, ACCENT);
-    rounded_lines(x, y, s, s, s * 0.24, Color::new(1.0, 1.0, 1.0, 0.14));
+    rounded(x, y, s, s, s * 0.26, ACCENT);
+    rounded_lines(x, y, s, s, s * 0.26, Color::new(0.0, 0.0, 0.0, 0.18));
     // geometric S: top bar, upper stem, mid bar, lower stem, bottom bar
     let (lx, rx) = (x + s * 0.28, x + s * 0.72);
     let t = s * 0.13;
     let bar = |bx: f32, by: f32, bw: f32, bh: f32| {
-        rounded(bx, by, bw, bh, t * 0.45, TEXT);
+        rounded(bx, by, bw, bh, t * 0.45, ON_ACCENT);
     };
     bar(lx, y + s * 0.24, rx - lx, t); // top
     bar(lx, y + s * 0.24, t, s * 0.26); // upper-left stem
@@ -512,14 +700,14 @@ pub fn window_icon() -> macroquad::miniquad::conf::Icon {
                 if dx > 0.0 && dy > 0.0 && dx * dx + dy * dy > r * r {
                     continue;
                 }
-                let mut c = [94u8, 106, 210, 255];
+                let mut c = [220u8, 244, 202, 255]; // pistachio
                 let in_s = ((0.24..0.37).contains(&fy) && (0.28..0.72).contains(&fx))
                     || ((0.435..0.565).contains(&fy) && (0.28..0.72).contains(&fx))
                     || ((0.63..0.76).contains(&fy) && (0.28..0.72).contains(&fx))
                     || ((0.24..0.50).contains(&fy) && (0.28..0.41).contains(&fx))
                     || ((0.50..0.76).contains(&fy) && (0.59..0.72).contains(&fx));
                 if in_s {
-                    c = [247, 248, 248, 255];
+                    c = [16, 20, 13, 255]; // near-black S
                 }
                 let i = (y * n + x) * 4;
                 out[i..i + 4].copy_from_slice(&c);
@@ -620,13 +808,14 @@ pub fn button_icon_color(x: f32, y: f32, w: f32, h: f32, kind: IconKind, label: 
     let scale = if w <= 220.0 { 1.0 - 0.03 * pt } else { 1.0 };
     let (bw, bh) = (w * scale, h * scale);
     let (bx, by) = (x + (w - bw) / 2.0, y + (h - bh) / 2.0);
-    let base = bg_override.unwrap_or(if accent { ACCENT } else { PANEL2 });
-    let hover_c = if bg_override == Some(PLAY_GREEN) { PLAY_GREEN_HOVER } else if accent { ACCENT_HOVER } else { HOVER };
+    let base = bg_override.unwrap_or(if accent { ACCENT } else { GLASS });
+    let hover_c = if bg_override == Some(PLAY_GREEN) { PLAY_GREEN_HOVER } else if bg_override == Some(DANGER) { Color::new(0.86, 0.24, 0.24, 1.0) } else if accent { ACCENT_HOVER } else { GLASS_HOVER };
     let mut bg = lerp_color(base, hover_c, ht);
     if pt > 0.0 { bg = lerp_color(bg, INK, 0.16 * pt); }
-    let r = (bh / 2.0).min(8.0);
+    let r = (bh / 2.0).min(11.0);
     rounded(bx, by, bw, bh, r, bg);
     if !accent && bg_override.is_none() { rounded_lines(bx, by, bw, bh, r, BORDER); }
+    let fg = if bg_override == Some(PLAY_GREEN) || (accent && bg_override.is_none()) { ON_ACCENT } else { TEXT };
     let mut size = if h >= 48.0 { 22.0 } else if h >= 40.0 { 20.0 } else { 17.0 };
     let icon_s = (h * 0.52).min(26.0);
     while size > 12.0 && text_width(label, size) + icon_s + 22.0 > w {
@@ -635,12 +824,12 @@ pub fn button_icon_color(x: f32, y: f32, w: f32, h: f32, kind: IconKind, label: 
     let tw = text_width(label, size);
     let group = icon_s + 8.0 + tw;
     let gx = x + (w - group) / 2.0;
-    icon(kind, gx + icon_s / 2.0, y + h / 2.0, icon_s, TEXT);
-    draw_t(label, gx + icon_s + 8.0, y + h / 2.0 + size * 0.36, size, TEXT);
+    icon(kind, gx + icon_s / 2.0, y + h / 2.0, icon_s, fg);
+    draw_t(label, gx + icon_s + 8.0, y + h / 2.0 + size * 0.36, size, fg);
     click_in(x, y, w, h)
 }
 
-/// Big green PLAY button (Roblox-style placement, our own styling).
+/// Big pistachio Play pill with near-black text.
 pub fn play_button(x: f32, y: f32, w: f32, h: f32, label: &str) -> bool {
     button_icon_color(x, y, w, h, IconKind::Play, label, true, Some(PLAY_GREEN))
 }
@@ -649,10 +838,9 @@ pub fn nav_item_icon(x: f32, y: f32, w: f32, kind: IconKind, label: &str, active
     let h = 46.0;
     let hov = hovered(x, y, w, h);
     if active {
-        rounded(x, y, w, h, 12.0, Color::new(0.369, 0.416, 0.824, 0.18));
-        rounded(x, y + 10.0, 4.0, h - 20.0, 2.0, ACCENT);
+        rounded(x, y, w, h, 12.0, Color::new(0.122, 0.122, 0.122, 1.0));
     } else if hov {
-        rounded(x, y, w, h, 12.0, Color::new(1.0, 1.0, 1.0, 0.05));
+        rounded(x, y, w, h, 12.0, GLASS);
     }
     let c = if active { TEXT } else { MUTED };
     icon(kind, x + 26.0, y + h / 2.0, 23.0, c);
@@ -702,6 +890,7 @@ pub fn avatar_mini(cx: f32, top: f32, scale: f32, av: &crate::avatar::Avatar) {
 /// Avatar in a rounded tile (friends/profile rows) with online dot.
 pub fn avatar_tile(x: f32, y: f32, size: f32, av: &crate::avatar::Avatar, online: Option<bool>) {
     rounded(x, y, size, size, size * 0.24, PANEL2);
+    halftone_rect(x + 3.0, y + 3.0, size - 6.0, size - 6.0, ACCENT, 0.10);
     rounded_lines(x, y, size, size, size * 0.24, BORDER);
     avatar_mini(x + size / 2.0, y + size * 0.10, size * 0.24, av);
     if let Some(on) = online {
@@ -721,7 +910,7 @@ pub fn game_art(x: f32, y: f32, w: f32, h: f32, seed_name: &str) {
         (Color::new(0.98, 0.55, 0.30, 1.0), Color::new(0.99, 0.80, 0.45, 1.0), Color::new(0.45, 0.72, 0.38, 1.0)),
         (Color::new(0.16, 0.20, 0.45, 1.0), Color::new(0.38, 0.35, 0.72, 1.0), Color::new(0.30, 0.62, 0.45, 1.0)),
         (Color::new(0.20, 0.75, 0.85, 1.0), Color::new(0.70, 0.95, 0.90, 1.0), Color::new(0.95, 0.80, 0.45, 1.0)),
-        (Color::new(0.55, 0.40, 0.95, 1.0), Color::new(0.95, 0.60, 0.85, 1.0), Color::new(0.40, 0.80, 0.55, 1.0)),
+        (Color::new(0.20, 0.35, 0.18, 1.0), Color::new(0.86, 0.96, 0.79, 1.0), Color::new(0.40, 0.80, 0.55, 1.0)),
     ];
     let (sky1, sky2, grass) = skies[(hash % 5) as usize];
     let bands = 16;
@@ -736,7 +925,8 @@ pub fn game_art(x: f32, y: f32, w: f32, h: f32, seed_name: &str) {
     draw_circle(sun_x, y + h * 0.24, h * 0.17, Color::new(1.0, 0.92, 0.55, 0.35));
     draw_circle(sun_x, y + h * 0.24, h * 0.11, Color::new(1.0, 0.95, 0.70, 1.0));
     for _ in 0..3 {
-        let (clx, cly, s) = (x + rnd() * w * 0.85, y + h * (0.10 + rnd() * 0.25), h * (0.07 + rnd() * 0.05));
+        let s = h * (0.07 + rnd() * 0.05);
+        let (clx, cly) = ((x + s * 1.9 + rnd() * (w - s * 4.2).max(1.0)), y + h * (0.10 + rnd() * 0.25));
         for (ox, r) in [(0.0, 1.0), (1.1, 0.75), (-1.0, 0.7)] {
             draw_circle(clx + ox * s, cly, s * r, Color::new(1.0, 1.0, 1.0, 0.88));
         }
@@ -783,7 +973,13 @@ pub fn game_art(x: f32, y: f32, w: f32, h: f32, seed_name: &str) {
     draw_triangle(vec2(fx, gy - h * 0.42), vec2(fx, gy - h * 0.26), vec2(fx + w * 0.11, gy - h * 0.34), Color::new(0.98, 0.45, 0.09, 1.0));
     let av = crate::avatar::Avatar::default();
     avatar_mini(x + w * 0.60, gy - h * 0.52, h * 0.115, &av);
-    rounded_lines(x, y, w, h, 10.0, Color::new(1.0, 1.0, 1.0, 0.14));
+    // halftone-dot treatment over the generated art + original S mark
+    halftone_rect(x, y, w, h, Color::new(0.0, 0.0, 0.0, 1.0), 0.16);
+    halftone(x + w * 0.80, y + h * 0.20, w * 0.17, h * 0.18, Color::new(1.0, 1.0, 1.0, 1.0));
+    if w >= 90.0 {
+        logo(x + 10.0, y + 10.0, (w * 0.16).min(30.0));
+    }
+    rounded_lines(x, y, w, h, 12.0, Color::new(1.0, 1.0, 1.0, 0.12));
 }
 
 thread_local! {
@@ -839,25 +1035,26 @@ pub fn place_thumb(x: f32, y: f32, w: f32, h: f32, place: &crate::model::Place) 
                 flip_y: true,
                 ..Default::default()
             });
-            rounded_lines(x, y, w, h, 10.0, Color::new(1.0, 1.0, 1.0, 0.14));
+            halftone_rect(x, y, w, h, Color::new(0.0, 0.0, 0.0, 1.0), 0.10);
+            corner_cut(x, y, w, h, 12.0, PANEL, PANEL);
         }
         None => game_art(x, y, w, h, &place.name),
     }
 }
 
-// ---------- player theme (Linear dark; L_* names kept from v0.5) ----------
+// ---------- player theme (Liner black/pistachio; L_* names kept) ----------
 pub const L_BG: Color = BG;
 pub const L_CARD: Color = SIDEBAR;
 pub const L_TEXT: Color = TEXT;
 pub const L_MUTED: Color = MUTED;
-pub const L_BORDER: Color = Color::new(1.0, 1.0, 1.0, 0.07);
-pub const L_HOVER: Color = Color::new(1.0, 1.0, 1.0, 0.06);
-pub const L_FIELD: Color = PANEL;
-pub const L_TEAL: Color = ACCENT_HOVER;
+pub const L_BORDER: Color = BORDER;
+pub const L_HOVER: Color = GLASS_HOVER;
+pub const L_FIELD: Color = CARD;
+pub const L_TEAL: Color = ACCENT2;
 
 pub fn panel_light(x: f32, y: f32, w: f32, h: f32) {
-    rounded(x, y, w, h, 12.0, PANEL);
-    rounded_lines(x, y, w, h, 12.0, BORDER);
+    rounded(x, y, w, h, 16.0, CARD);
+    rounded_lines(x, y, w, h, 16.0, BORDER);
 }
 
 pub fn button_light(x: f32, y: f32, w: f32, h: f32, label: &str, accent: bool) -> bool {
@@ -872,13 +1069,13 @@ pub fn button_light_icon(x: f32, y: f32, w: f32, h: f32, kind: Option<IconKind>,
     let (bw, bh) = (w * scale, h * scale);
     let (bx, by) = (x + (w - bw) / 2.0, y + (h - bh) / 2.0);
     let (base, hover_c, fg) = if accent {
-        (ACCENT, ACCENT_HOVER, TEXT)
+        (ACCENT, ACCENT_HOVER, ON_ACCENT)
     } else {
-        (PANEL2, HOVER, L_TEXT)
+        (GLASS, GLASS_HOVER, L_TEXT)
     };
     let mut bg = lerp_color(base, hover_c, ht);
     if pt > 0.0 { bg = lerp_color(bg, INK, 0.10 * pt); }
-    let r = (bh / 2.0).min(8.0);
+    let r = (bh / 2.0).min(11.0);
     rounded(bx, by, bw, bh, r, bg);
     if !accent { rounded_lines(bx, by, bw, bh, r, L_BORDER); }
     let mut size = if h >= 48.0 { 21.0 } else if h >= 40.0 { 19.0 } else { 16.0 };
@@ -905,11 +1102,11 @@ pub fn text_field_light_plain(x: f32, y: f32, w: f32, h: f32, value: &str, hint:
 }
 
 fn text_field_light_icon(x: f32, y: f32, w: f32, h: f32, value: &str, hint: &str, focused: bool, kind: Option<IconKind>) -> bool {
-    let r = if kind.is_some() { (h / 2.0).min(22.0) } else { 8.0 };
+    let r = if kind.is_some() { (h / 2.0).min(22.0) } else { 11.0 };
     rounded(x, y, w, h, r, L_FIELD);
-    rounded_lines(x, y, w, h, r, if focused { ACCENT } else { L_BORDER });
+    rounded_lines(x, y, w, h, r, if focused { ACCENT2 } else { L_BORDER });
     if focused {
-        rounded_lines(x - 2.0, y - 2.0, w + 4.0, h + 4.0, r + 2.0, Color::new(0.443, 0.439, 1.0, 0.50));
+        rounded_lines(x - 2.0, y - 2.0, w + 4.0, h + 4.0, r + 2.0, Color::new(0.769, 0.910, 0.659, 0.45));
     }
     let pad = if kind.is_some() { 44.0 } else { 16.0 };
     if let Some(k) = kind {
@@ -960,7 +1157,7 @@ pub fn game_art_cached(x: f32, y: f32, w: f32, h: f32, seed_name: &str) {
                 dest_size: Some(vec2(w, h)),
                 ..Default::default()
             });
-            rounded_lines(x, y, w, h, 10.0, Color::new(0.0, 0.0, 0.0, 0.08));
+            corner_cut(x, y, w, h, 12.0, PANEL, PANEL);
         }
         None => game_art(x, y, w, h, seed_name),
     }
@@ -988,13 +1185,13 @@ mod tests {
     }
 }
 
-// ---------- Linear details: keycaps, command palette, Sowas coin ----------
+// ---------- details: keycaps, command palette, Sowas coin ----------
 
 /// Keyboard hint chip, e.g. keycap(x, y, "Ctrl K") -> width used.
 pub fn keycap(x: f32, y: f32, label: &str) -> f32 {
     let tw = text_width(label, 12.0);
     let w = tw + 14.0;
-    rounded(x, y, w, 20.0, 5.0, PANEL2);
+    rounded(x, y, w, 20.0, 6.0, GLASS);
     rounded_lines(x, y, w, 20.0, 5.0, BORDER);
     draw_rectangle(x + 3.0, y + 18.0, w - 6.0, 1.0, Color::new(1.0, 1.0, 1.0, 0.10));
     draw_t(label, x + 7.0, y + 14.5, 12.0, MUTED);
@@ -1015,8 +1212,8 @@ pub fn balance_pill(x: f32, y: f32, balance: i64) -> bool {
     let label = format!("{balance}");
     let w = 44.0 + text_width(&label, 16.0);
     let hov = hovered(x, y, w, 36.0);
-    rounded(x, y, w, 36.0, 8.0, if hov { HOVER } else { PANEL2 });
-    rounded_lines(x, y, w, 36.0, 8.0, BORDER);
+    rounded(x, y, w, 36.0, 12.0, if hov { GLASS_HOVER } else { GLASS });
+    rounded_lines(x, y, w, 36.0, 12.0, BORDER);
     coin_icon(x + 20.0, y + 18.0, 11.0);
     draw_t(&label, x + 38.0, y + 24.0, 16.0, TEXT);
     click_in(x, y, w, 36.0)
@@ -1048,7 +1245,7 @@ impl Palette {
     }
 
     /// Draw overlay; items = (label, hint). Returns chosen index on
-    /// Enter/click, None otherwise. Esc closes. Instant (Linear: no
+    /// Enter/click, None otherwise. Esc closes. Instant (keyboard-first: no
     /// entrance animation on keyboard-driven UI).
     pub fn draw(&mut self, items: &[(&str, &str)]) -> Option<usize> {
         if !self.open {
@@ -1082,9 +1279,9 @@ impl Palette {
         let rows = filtered.len().min(12);
         let h = 58.0 + rows as f32 * 40.0 + 14.0;
         let y = (sh * 0.16).min(sh - h - 24.0);
-        rounded(x, y + 12.0, w, h, 12.0, Color::new(0.0, 0.0, 0.0, 0.5));
-        rounded(x, y, w, h, 12.0, PANEL);
-        rounded_lines(x, y, w, h, 12.0, Color::new(1.0, 1.0, 1.0, 0.10));
+        rounded(x, y + 12.0, w, h, 16.0, Color::new(0.0, 0.0, 0.0, 0.55));
+        rounded(x, y, w, h, 16.0, CARD);
+        rounded_lines(x, y, w, h, 16.0, Color::new(1.0, 1.0, 1.0, 0.10));
         icon(IconKind::Search, x + 28.0, y + 29.0, 19.0, MUTED);
         if self.query.is_empty() {
             draw_t("Type a command or search...", x + 48.0, y + 36.0, 17.0, FAINT);
@@ -1101,12 +1298,13 @@ impl Palette {
             let ry = y + 66.0 + row as f32 * 40.0;
             let active = row == self.sel;
             if active {
-                rounded(x + 8.0, ry, w - 16.0, 36.0, 8.0, Color::new(0.369, 0.416, 0.824, 0.18));
+                rounded(x + 8.0, ry, w - 16.0, 36.0, 10.0, Color::new(0.145, 0.145, 0.145, 1.0));
+                draw_circle(x + 20.0, ry + 18.0, 3.5, ACCENT);
             } else if hovered(x + 8.0, ry, w - 16.0, 36.0) {
-                rounded(x + 8.0, ry, w - 16.0, 36.0, 8.0, L_HOVER);
+                rounded(x + 8.0, ry, w - 16.0, 36.0, 10.0, L_HOVER);
                 self.sel = row;
             }
-            draw_t(items[idx].0, x + 20.0, ry + 24.0, 16.0, if active { TEXT } else { MUTED });
+            draw_t(items[idx].0, x + 32.0, ry + 24.0, 16.0, if active { TEXT } else { MUTED });
             let hint = items[idx].1;
             if !hint.is_empty() {
                 let hw = text_width(hint, 13.0);
