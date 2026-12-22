@@ -1,44 +1,36 @@
-name: Build and release SOWA
+name: Build and release Sowa
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:
-  build:
+  build-sowa:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Read version
-        id: ver
-        shell: pwsh
-        run: |
-          $xml = [xml](Get-Content SowaLauncher.csproj)
-          $v = $xml.Project.PropertyGroup.Version | Select-Object -First 1
-          "version=$v" >> $env:GITHUB_OUTPUT
-      - name: Build app
-        shell: pwsh
-        run: |
-          if (Test-Path app.ico.b64) { [IO.File]::WriteAllBytes("app.ico", [Convert]::FromBase64String((Get-Content app.ico.b64 -Raw))) }
-          dotnet build SowaLauncher.csproj -c Release
-      - name: Build installer
-        shell: pwsh
-        run: |
-          Copy-Item bin/Release/net48/SowaLauncher.exe installer/app.bin
-          Copy-Item app.ico installer/app.ico
-          dotnet build installer/Installer.csproj -c Release
-      - name: Build LocalChat and PCPulse
-        shell: pwsh
-        run: |
-          dotnet build localchat/LocalChat.csproj -c Release
-          dotnet build pcpulse/pc/PCPulse.csproj -c Release
-      - name: Release
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+      - name: Test
+        run: cargo test --workspace
+      - name: Build Sowa and Sowa Studios
+        run: cargo build --release --workspace
+      - name: Release Sowa
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ steps.ver.outputs.version }}
-          name: SOWA ${{ steps.ver.outputs.version }}
+          tag_name: sowa-v0.1.${{ github.run_number }}
+          name: Sowa v0.1.${{ github.run_number }}
+          body: |
+            **Sowa** — play blocky games. **Sowa Studios** — build them.
+
+            Download both:
+            - `Sowa.exe` — the player (home menu + published games)
+            - `SowaStudios.exe` — the editor (build, playtest, publish)
+
+            Build a game in Sowa Studios, hit Publish, then open Sowa and hit Refresh.
           files: |
-            bin/Release/net48/SowaLauncher.exe
-            installer/bin/Release/net48/SOWA-Setup.exe
-            localchat/bin/Release/net48/LocalChat.exe
-            pcpulse/pc/bin/Release/net48/PCPulse.exe
+            target/release/Sowa.exe
+            target/release/SowaStudios.exe
