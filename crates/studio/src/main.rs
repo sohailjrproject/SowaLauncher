@@ -5,7 +5,9 @@ use macroquad::prelude::*;
 use sowa_core::model::{library_dir, load_library, publish, slug, Axis, Block, Kind, Place};
 use sowa_core::physics::{step_player, PlayerState, WALK_SPEED};
 use sowa_core::places::{demo_place, template_baseplate, template_blank, template_obby};
-use sowa_core::render::{draw_avatar, draw_grid, draw_place, ray_aabb, OrbitCam};
+use sowa_core::avatar::{load_avatar, Avatar};
+use sowa_core::render::{draw_avatar_custom, draw_grid, draw_place, ray_aabb, OrbitCam};
+use sowa_core::sound::Sounds;
 use sowa_core::ui;
 use std::path::PathBuf;
 
@@ -67,6 +69,8 @@ struct Editor {
     show_publish: bool,
     show_load: bool,
     focus: Focus,
+    sounds: Option<Sounds>,
+    avatar: Avatar,
     // playtest
     player: Option<PlayerState>,
     play_time: f32,
@@ -93,6 +97,8 @@ impl Editor {
             show_publish: false,
             show_load: false,
             focus: Focus::None,
+            sounds: None,
+            avatar: load_avatar(),
             player: None,
             play_time: 0.0,
             won: false,
@@ -165,6 +171,7 @@ fn in_rect(mx: f32, my: f32, x: f32, y: f32, w: f32, h: f32) -> bool {
 #[macroquad::main(window_conf)]
 async fn main() {
     let mut ed = Editor::new();
+    ed.sounds = Some(Sounds::load().await);
     loop {
         let dt = get_frame_time().min(0.05);
         let sw = screen_width();
@@ -326,6 +333,9 @@ async fn main() {
                             ed.place.blocks.retain(|b| b.kind != Kind::Spawn);
                         }
                         ed.place.blocks.push(blk);
+                        if let Some(s) = &ed.sounds {
+                            s.click();
+                        }
                         ed.selected = Some(ed.place.blocks.len() - 1);
                         ed.status = format!("Placed {}. Click again to stack more!", ed.kind.label());
                     }
@@ -400,16 +410,16 @@ async fn main() {
         .iter()
         .enumerate()
         {
-            let y = 108.0 + i as f32 * 44.0;
-            if ui::button(22.0, y, 174.0, 38.0, name, ed.tool == *tool) {
+            let y = 106.0 + i as f32 * 40.0;
+            if ui::button(22.0, y, 174.0, 35.0, name, ed.tool == *tool) {
                 ed.tool = *tool;
             }
         }
-        ui::label(24.0, 262.0, "BLOCKS", 19.0, ui::MUTED);
+        ui::label(24.0, 240.0, "BLOCKS", 19.0, ui::MUTED);
         for (i, kind) in Kind::ALL.iter().enumerate() {
-            let y = 272.0 + i as f32 * 42.0;
+            let y = 250.0 + i as f32 * 36.0;
             let active = ed.tool == Tool::Place && ed.kind == *kind;
-            if ui::button(22.0, y, 174.0, 36.0, kind.label(), active) {
+            if ui::button(22.0, y, 174.0, 32.0, kind.label(), active) {
                 ed.kind = *kind;
                 ed.color = kind.default_color();
                 ed.tool = Tool::Place;
@@ -417,13 +427,13 @@ async fn main() {
             let c = kind.default_color();
             draw_rectangle(
                 30.0,
-                y + 10.0,
+                y + 8.0,
                 16.0,
                 16.0,
                 Color::from_rgba(c[0], c[1], c[2], 255),
             );
         }
-        let cy = 272.0 + 7.0 * 42.0 + 14.0;
+        let cy = 250.0 + Kind::ALL.len() as f32 * 36.0 + 12.0;
         ui::label(24.0, cy, "COLOR", 19.0, ui::MUTED);
         for (i, c) in PALETTE.iter().enumerate() {
             let x = 24.0 + (i % 6) as f32 * 30.0;
@@ -693,6 +703,29 @@ fn playtest_frame(ed: &mut Editor, dt: f32) {
         let place = ed.place.clone();
         if let Some(p) = ed.player.as_mut() {
             let ev = step_player(p, &place, [wish.x, wish.z], is_key_pressed(KeyCode::Space), ed.play_time, dt);
+            if let Some(s) = &ed.sounds {
+                if ev.jumped {
+                    s.jump();
+                }
+                if ev.coin {
+                    s.coin();
+                }
+                if ev.bounced {
+                    s.bounce();
+                }
+                if ev.checkpoint {
+                    s.checkpoint();
+                }
+                if ev.speed_pad {
+                    s.speed();
+                }
+                if ev.died {
+                    s.death();
+                }
+                if ev.won {
+                    s.win();
+                }
+            }
             if ev.won {
                 ed.won = true;
             }
@@ -709,7 +742,7 @@ fn playtest_frame(ed: &mut Editor, dt: f32) {
         ed.player.as_ref().map(|p| p.collected.as_slice()),
         None,
     );
-    draw_avatar(ed.player.as_ref().unwrap());
+    draw_avatar_custom(ed.player.as_ref().unwrap(), &ed.avatar);
     set_default_camera();
 
     let p = ed.player.as_ref().unwrap();

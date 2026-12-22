@@ -32,6 +32,7 @@ pub fn demo_place() -> Place {
     // Start island
     p.blocks.push(b(Kind::Normal, [0.0, -0.5, 0.0], [14.0, 1.0, 14.0], [94, 199, 110]));
     p.blocks.push(b(Kind::Spawn, [0.0, 0.25, 4.0], [4.0, 0.5, 4.0], [45, 212, 191]));
+    p.blocks.push(b(Kind::SpeedPad, [0.0, 0.2, -2.0], [4.0, 0.4, 4.0], [56, 189, 248]));
     tree(&mut p, -5.0, 0.0, 5.0);
     tree(&mut p, 5.5, 0.0, -4.0);
     // Steps up
@@ -46,6 +47,7 @@ pub fn demo_place() -> Place {
     p.blocks.push(b(Kind::Coin, [0.0, 8.0, -33.0], [1.0, 1.0, 0.3], [250, 204, 21]));
     // High platform (bounce up here)
     p.blocks.push(b(Kind::Normal, [0.0, 8.5, -40.0], [8.0, 1.0, 8.0], [96, 165, 250]));
+    p.blocks.push(b(Kind::Checkpoint, [0.0, 9.25, -38.0], [4.0, 0.5, 4.0], [34, 197, 94]));
     p.blocks.push(b(Kind::Coin, [-2.5, 10.2, -40.0], [1.0, 1.0, 0.3], [250, 204, 21]));
     p.blocks.push(b(Kind::Coin, [2.5, 10.2, -40.0], [1.0, 1.0, 0.3], [250, 204, 21]));
     // Kill floor below the crossing
@@ -60,6 +62,7 @@ pub fn demo_place() -> Place {
     // Goal island
     p.blocks.push(b(Kind::Normal, [0.0, 8.5, -62.0], [11.0, 1.0, 11.0], [94, 199, 110]));
     tree(&mut p, -4.0, 9.0, -65.0);
+    p.blocks.push(b(Kind::MegaBounce, [4.0, 9.3, -59.0], [3.0, 0.6, 3.0], [217, 70, 239]));
     p.blocks.push(b(Kind::Goal, [0.0, 11.0, -62.0], [2.0, 4.0, 2.0], [251, 146, 60]));
     p
 }

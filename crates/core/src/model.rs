@@ -10,10 +10,13 @@ pub enum Kind {
     Moving,
     Spawn,
     Goal,
+    SpeedPad,
+    Checkpoint,
+    MegaBounce,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 7] = [
+    pub const ALL: [Kind; 10] = [
         Kind::Normal,
         Kind::Bounce,
         Kind::Coin,
@@ -21,6 +24,9 @@ impl Kind {
         Kind::Moving,
         Kind::Spawn,
         Kind::Goal,
+        Kind::SpeedPad,
+        Kind::Checkpoint,
+        Kind::MegaBounce,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -31,11 +37,15 @@ impl Kind {
             Kind::Moving => "Moving Platform",
             Kind::Spawn => "Spawn Point",
             Kind::Goal => "Goal Flag",
+            Kind::SpeedPad => "Speed Pad",
+            Kind::Checkpoint => "Checkpoint",
+            Kind::MegaBounce => "Mega Bounce",
         }
     }
-    /// Solid kinds collide with the player. Coins/goal/spawn are triggers.
+    /// Solid kinds collide. Coins/goal/spawn/speed pads/checkpoints are
+    /// flush triggers you run over, not walls you bump into.
     pub fn solid(self) -> bool {
-        matches!(self, Kind::Normal | Kind::Bounce | Kind::Kill | Kind::Moving)
+        matches!(self, Kind::Normal | Kind::Bounce | Kind::Kill | Kind::Moving | Kind::MegaBounce)
     }
     pub fn default_color(self) -> [u8; 3] {
         match self {
@@ -46,6 +56,9 @@ impl Kind {
             Kind::Moving => [192, 132, 252],
             Kind::Spawn => [45, 212, 191],
             Kind::Goal => [251, 146, 60],
+            Kind::SpeedPad => [56, 189, 248],
+            Kind::Checkpoint => [34, 197, 94],
+            Kind::MegaBounce => [217, 70, 239],
         }
     }
     pub fn default_size(self) -> [f32; 3] {
@@ -54,6 +67,9 @@ impl Kind {
             Kind::Spawn => [4.0, 0.5, 4.0],
             Kind::Goal => [2.0, 4.0, 2.0],
             Kind::Bounce => [3.0, 0.6, 3.0],
+            Kind::SpeedPad => [4.0, 0.4, 4.0],
+            Kind::Checkpoint => [4.0, 0.5, 4.0],
+            Kind::MegaBounce => [3.0, 0.6, 3.0],
             Kind::Moving => [4.0, 0.8, 4.0],
             _ => [2.0, 2.0, 2.0],
         }
@@ -203,6 +219,14 @@ pub fn library_dir() -> PathBuf {
     PathBuf::from("games")
 }
 
+/// Documents/Sowa (avatar.json lives here; games/ and places/ below it).
+pub fn sowa_dir() -> PathBuf {
+    library_dir()
+        .parent()
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(|| PathBuf::from("Sowa"))
+}
+
 /// Places the player also scans: ./games next to the exe / working dir.
 pub fn local_games_dir() -> PathBuf {
     PathBuf::from("games")
@@ -286,6 +310,18 @@ mod tests {
         assert_eq!(back.blocks[1].axis, Axis::Z);
         assert_eq!(back.coin_total(), 1);
         assert_eq!(back.spawn_pos(), [0.0, 1.5, 0.0]);
+    }
+
+    #[test]
+    fn old_v01_place_still_loads() {
+        // v0.1 format: only original kinds, no newer fields.
+        let json = r#"{"name":"Old","blocks":[
+            {"pos":[0,0.25,0],"size":[4,0.5,4],"color":[45,212,191],"kind":"Spawn"},
+            {"pos":[0,2,-5],"size":[1,1,0.3],"color":[250,204,21],"kind":"Coin"}
+        ]}"#;
+        let p = Place::from_json(json).unwrap();
+        assert_eq!(p.blocks.len(), 2);
+        assert_eq!(p.coin_total(), 1);
     }
 
     #[test]

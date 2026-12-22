@@ -4,6 +4,10 @@ pub const GRAVITY: f32 = -32.0;
 pub const JUMP_VEL: f32 = 13.0;
 pub const WALK_SPEED: f32 = 9.0;
 pub const BOUNCE_VEL: f32 = 24.0;
+pub const MEGA_BOUNCE_VEL: f32 = 38.0;
+/// Speed pad: wish velocity multiplier while boosted.
+pub const SPEED_BOOST_MULT: f32 = 1.9;
+pub const SPEED_BOOST_SECS: f32 = 1.2;
 /// Player half extents (width, height, depth).
 pub const HALF: [f32; 3] = [0.45, 1.0, 0.45];
 
@@ -18,6 +22,10 @@ pub struct PlayerState {
     pub coins: usize,
     pub collected: Vec<bool>,
     pub deaths: usize,
+    /// Last checkpoint touched; respawn goes here instead of spawn.
+    pub checkpoint: Option<[f32; 3]>,
+    /// Seconds of speed-pad boost remaining.
+    pub boost_timer: f32,
 }
 
 impl PlayerState {
@@ -31,11 +39,14 @@ impl PlayerState {
             coins: 0,
             collected: vec![false; place.blocks.len()],
             deaths: 0,
+            checkpoint: None,
+            boost_timer: 0.0,
         }
     }
     pub fn respawn(&mut self, place: &Place) {
-        self.pos = place.spawn_pos();
+        self.pos = self.checkpoint.unwrap_or_else(|| place.spawn_pos());
         self.vel = [0.0; 3];
+        self.boost_timer = 0.0;
         self.deaths += 1;
     }
 }
@@ -47,6 +58,8 @@ pub struct StepEvents {
     pub died: bool,
     pub won: bool,
     pub jumped: bool,
+    pub checkpoint: bool,
+    pub speed_pad: bool,
 }
 
 fn overlaps(pos: [f32; 3], b: &Block, t: f32) -> bool {
@@ -104,8 +117,16 @@ pub fn step_player(
         }
     }
 
-    p.vel[0] = wish[0];
-    p.vel[2] = wish[1];
+    if p.boost_timer > 0.0 {
+        p.boost_timer = (p.boost_timer - dt).max(0.0);
+    }
+    let mult = if p.boost_timer > 0.0 {
+        SPEED_BOOST_MULT
+    } else {
+        1.0
+    };
+    p.vel[0] = wish[0] * mult;
+    p.vel[2] = wish[1] * mult;
     p.vel[1] += GRAVITY * dt;
     if p.vel[1] < -45.0 {
         p.vel[1] = -45.0;
@@ -140,8 +161,12 @@ pub fn step_player(
                     p.pos[axis] = mx[axis] + HALF[axis] + 0.001;
                     if axis == 1 {
                         p.on_ground = true;
-                        if b.kind == Kind::Bounce {
-                            p.vel[1] = BOUNCE_VEL;
+                        if b.kind == Kind::Bounce || b.kind == Kind::MegaBounce {
+                            p.vel[1] = if b.kind == Kind::MegaBounce {
+                                MEGA_BOUNCE_VEL
+                            } else {
+                                BOUNCE_VEL
+                            };
                             p.on_ground = false;
                             ev.bounced = true;
                         }
@@ -174,7 +199,7 @@ pub fn step_player(
         // Ground stick: probe slightly below feet.
         let probe = [p.pos[0], p.pos[1] - 0.08, p.pos[2]];
         for b in &place.blocks {
-            if b.kind.solid() && b.kind != Kind::Bounce && overlaps(probe, b, t) {
+            if b.kind.solid() && b.kind != Kind::Bounce && b.kind != Kind::MegaBounce && overlaps(probe, b, t) {
                 p.on_ground = true;
                 break;
             }
@@ -194,6 +219,23 @@ pub fn step_player(
             Kind::Kill => {
                 if overlaps_margin(p.pos, b, t, 0.06) {
                     ev.died = true;
+                }
+            }
+            Kind::Checkpoint => {
+                if overlaps_margin(p.pos, b, t, 0.15) {
+                    let spot = [b.pos[0], b.pos[1] + b.size[1] / 2.0 + 1.0, b.pos[2]];
+                    if p.checkpoint != Some(spot) {
+                        p.checkpoint = Some(spot);
+                        ev.checkpoint = true;
+                    }
+                }
+            }
+            Kind::SpeedPad => {
+                if overlaps_margin(p.pos, b, t, 0.1) {
+                    if p.boost_timer <= 0.0 {
+                        ev.speed_pad = true;
+                    }
+                    p.boost_timer = SPEED_BOOST_SECS;
                 }
             }
             Kind::Goal => {
@@ -302,6 +344,51 @@ mod tests {
         run(&mut p, &place, [0.0, 0.0], false, 0.5);
         run(&mut p, &place, [WALK_SPEED, 0.0], false, 1.5);
         assert!(p.deaths >= 1, "touching kill brick should respawn");
+    }
+
+    #[test]
+    fn checkpoint_sets_respawn() {
+        let mut place = flat_place();
+        place.blocks.push(Block::new(Kind::Checkpoint, [6.0, 0.25, 0.0]));
+        let mut kill = Block::new(Kind::Kill, [12.0, 0.5, 0.0]);
+        kill.size = [3.0, 1.0, 3.0];
+        place.blocks.push(kill);
+        let mut p = PlayerState::new(&place);
+        run(&mut p, &place, [0.0, 0.0], false, 0.5);
+        run(&mut p, &place, [WALK_SPEED, 0.0], false, 1.6);
+        assert!(p.checkpoint.is_some(), "checkpoint should be set");
+        assert!(p.deaths >= 1, "kill brick should kill");
+        // After death we respawn at checkpoint x=6, not spawn x=0. Walk
+        // briefly with no input and check we stay near the checkpoint.
+        run(&mut p, &place, [0.0, 0.0], false, 0.5);
+        assert!(p.pos[0] > 3.0, "respawn near checkpoint, got x={}", p.pos[0]);
+    }
+
+    #[test]
+    fn speed_pad_boosts() {
+        let mut place = flat_place();
+        place.blocks.push(Block::new(Kind::SpeedPad, [3.0, 0.2, 0.0]));
+        let mut p = PlayerState::new(&place);
+        run(&mut p, &place, [0.0, 0.0], false, 0.5);
+        let x0 = p.pos[0];
+        run(&mut p, &place, [WALK_SPEED, 0.0], false, 1.0);
+        let dist = p.pos[0] - x0;
+        assert!(dist > WALK_SPEED * 1.25, "boosted distance {dist} should beat walk {}", WALK_SPEED);
+    }
+
+    #[test]
+    fn mega_bounce_higher_than_bounce() {
+        let mut place = flat_place();
+        place.blocks.push(Block::new(Kind::MegaBounce, [0.0, 0.3, 0.0]));
+        let mut p = PlayerState::new(&place);
+        p.pos = [0.0, 4.0, 0.0];
+        let mut max_y = 0.0f32;
+        let dt = 1.0 / 60.0;
+        for i in 0..240 {
+            step_player(&mut p, &place, [0.0, 0.0], false, i as f32 * dt, dt);
+            max_y = max_y.max(p.pos[1]);
+        }
+        assert!(max_y > 14.0, "mega bounce should launch very high, max_y {max_y}");
     }
 
     #[test]

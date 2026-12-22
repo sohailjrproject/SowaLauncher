@@ -16,7 +16,7 @@ Not affiliated with Roblox Corporation.
 | **Sowa Studios** | `SowaStudios.exe` | 3D editor: place blocks, bounce pads, coins, kill bricks, moving platforms, spawn, goal flag. Playtest inside the editor, then **Publish**. |
 | **Sowa** | `Sowa.exe` | Player: home menu with the demo game + every game you published. Click PLAY. No editor. |
 
-### Publish flow (v0.1, local)
+### Publish flow (local)
 
 1. Open **Sowa Studios**, build something (or edit the demo).
 2. Click **Playtest** to try it as the avatar. ESC goes back to editing.
@@ -33,7 +33,7 @@ share a game file with a friend and they drop it in.
 **Sowa (playing)**
 - `W A S D` move, `SPACE` jump
 - Hold **right mouse** + drag to orbit the camera, wheel to zoom
-- `R` restart, `ESC` menu
+- `R` restart, `ESC` pause menu (resume / restart / menu)
 
 **Sowa Studios (editing)**
 - Left panel: tools (Select / Place / Erase), block types, colors
@@ -45,7 +45,9 @@ share a game file with a friend and they drop it in.
 ## Block types
 
 Block, Bounce Pad (launches you), Coin (collectible), Kill Brick (respawn),
-Moving Platform (axis/range/speed), Spawn Point, Goal Flag (win).
+Moving Platform (axis/range/speed), Spawn Point, Goal Flag (win),
+Speed Pad (run 1.9x faster for a moment), Checkpoint (respawn here after
+dying), Mega Bounce (launches you way higher).
 
 ## Build from source
 
@@ -67,15 +69,26 @@ instead of Bevy (much heavier). Places are JSON (`.sowaplace`), shared through t
 and publishes them to a GitHub Release (`Sowa.exe` + `SowaStudios.exe`).
 Download them from the repo's Releases page and run — no installer, no admin.
 
+## What's new in v0.2
+
+- **Sound**: jump, coin, bounce, checkpoint, speed pad, death, win and click
+  sounds, generated in code (no audio files). Silent if no audio device.
+- **Avatar customization** in Sowa: skin/shirt/pants/hat colors + cap, crown,
+  party hat or no hat. Saved to `Documents\Sowa\avatar.json`, shown on the
+  home menu and in game (and in Studios playtest).
+- **New blocks**: Speed Pad, Checkpoint, Mega Bounce — in the demo, the
+  Studios palette, playtest and the player. Old v0.1 places still load.
+- **Pause menu**: `ESC` while playing (resume / restart / menu).
+
 ## Roadmap
 
 - **Lua scripting** in Studios (script blocks, like Luau but ours)
 - **Multiplayer**: host a server from Sowa, friends join with a code — free hosting
   (your own PC, LAN, or a free-tier cloud box); 10–50 players per server is the target
 - **Online publishing**: publish to a server so anyone can find and play your game
-- Avatar customization, more block types, sounds, mobile controls
+- More block types, mobile controls
 
-## Honest limits (v0.1)
+## Honest limits (v0.2)
 
 - Publishing is local to your PC for now (shared folder), not online yet.
 - No multiplayer yet — single player + playtest.

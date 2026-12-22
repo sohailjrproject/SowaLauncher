@@ -1,3 +1,4 @@
+use crate::avatar::{Avatar, HatStyle};
 use crate::model::{Kind, Place};
 use crate::physics::PlayerState;
 use macroquad::prelude::*;
@@ -178,6 +179,65 @@ pub fn draw_place(place: &Place, t: f32, collected: Option<&[bool]>, selected: O
                 }
                 draw_line_3d(vec3(a[0], a[1], a[2]), vec3(c[0], c[1], c[2]), shade(b.color, 0.75));
             }
+            Kind::SpeedPad => {
+                shaded_box(center, size, b.color);
+                // Chevron stripes pointing -Z (run direction)
+                for k in 0..3 {
+                    shaded_box(
+                        vec3(center.x, center.y + b.size[1] / 2.0 + 0.05, center.z + b.size[2] / 2.0 - 0.7 - k as f32 * 1.2),
+                        vec3(b.size[0] * 0.7, 0.1, 0.55),
+                        [240, 249, 255],
+                    );
+                }
+            }
+            Kind::Checkpoint => {
+                draw_cylinder(
+                    vec3(center.x, center.y - b.size[1] / 2.0, center.z),
+                    b.size[0] / 2.0,
+                    b.size[0] / 2.0,
+                    b.size[1],
+                    None,
+                    col(b.color),
+                );
+                draw_cylinder_wires(
+                    vec3(center.x, center.y - b.size[1] / 2.0, center.z),
+                    b.size[0] / 2.0,
+                    b.size[0] / 2.0,
+                    b.size[1],
+                    None,
+                    shade(b.color, 0.6),
+                );
+                // Little flag pole so it reads as a checkpoint
+                draw_cylinder(
+                    vec3(center.x + b.size[0] / 2.0 - 0.4, center.y + b.size[1] / 2.0, center.z),
+                    0.09,
+                    0.09,
+                    2.6,
+                    None,
+                    Color::from_rgba(240, 240, 245, 255),
+                );
+                let wave = (t * 6.0 + i as f32).sin() * 0.08;
+                shaded_box(
+                    vec3(center.x + b.size[0] / 2.0 - 0.4 - 0.55, center.y + b.size[1] / 2.0 + 2.25 + wave, center.z),
+                    vec3(1.1, 0.65, 0.1),
+                    b.color,
+                );
+            }
+            Kind::MegaBounce => {
+                shaded_box(center, size, b.color);
+                draw_cube_wires(center, size, shade(b.color, 0.6));
+                for k in -1..=1 {
+                    shaded_box(
+                        vec3(
+                            center.x + k as f32 * (b.size[0] / 3.5),
+                            center.y + b.size[1] / 2.0 + 0.16,
+                            center.z,
+                        ),
+                        vec3(0.6, 0.32, b.size[2] * 0.6),
+                        [253, 224, 255],
+                    );
+                }
+            }
             Kind::Normal => {
                 shaded_box(center, size, b.color);
             }
@@ -210,6 +270,10 @@ pub fn draw_grid(half: i32) {
 
 /// Blocky avatar with walk-swing arms/legs. Player pos is AABB center, feet at pos.y-1.
 pub fn draw_avatar(p: &PlayerState) {
+    draw_avatar_custom(p, &Avatar::default());
+}
+
+pub fn draw_avatar_custom(p: &PlayerState, av: &Avatar) {
     let feet = vec3(p.pos[0], p.pos[1] - 1.0, p.pos[2]);
     let fwd = vec3(p.facing.sin(), 0.0, p.facing.cos());
     let right = vec3(p.facing.cos(), 0.0, -p.facing.sin());
@@ -218,9 +282,9 @@ pub fn draw_avatar(p: &PlayerState) {
     } else {
         0.25
     };
-    let skin = [245, 205, 150];
-    let shirt = [249, 115, 22];
-    let pants = [37, 99, 235];
+    let skin = av.skin;
+    let shirt = av.shirt;
+    let pants = av.pants;
     // Legs (swing opposite)
     for (side, s) in [(-1.0f32, swing), (1.0f32, -swing)] {
         let hip = feet + right * (0.24 * side) + vec3(0.0, 0.85, 0.0);
@@ -246,8 +310,37 @@ pub fn draw_avatar(p: &PlayerState) {
     }
     let mouth = head + fwd * 0.37 + vec3(0.0, -0.16, 0.0);
     shaded_box(mouth, vec3(0.3, 0.07, 0.05), [25, 25, 35]);
-    // Cap
-    shaded_box(head + vec3(0.0, 0.42, 0.0), vec3(0.86, 0.18, 0.8), [22, 163, 74]);
+    // Hat
+    match av.hat {
+        HatStyle::Cap => {
+            shaded_box(head + vec3(0.0, 0.42, 0.0), vec3(0.86, 0.18, 0.8), av.hat_color);
+            shaded_box(head + fwd * 0.55 + vec3(0.0, 0.34, 0.0), vec3(0.7, 0.08, 0.45), av.hat_color);
+        }
+        HatStyle::None => {}
+        HatStyle::Crown => {
+            shaded_box(head + vec3(0.0, 0.46, 0.0), vec3(0.84, 0.22, 0.78), av.hat_color);
+            for sx in [-0.3f32, 0.0, 0.3] {
+                for sz in [-0.26f32, 0.26] {
+                    shaded_box(
+                        head + right * sx + fwd * sz + vec3(0.0, 0.68, 0.0),
+                        vec3(0.18, 0.3, 0.18),
+                        av.hat_color,
+                    );
+                }
+            }
+        }
+        HatStyle::Party => {
+            draw_cylinder(
+                head + vec3(0.0, 0.36, 0.0),
+                0.42,
+                0.05,
+                0.95,
+                None,
+                col(av.hat_color),
+            );
+            draw_sphere(head + vec3(0.0, 1.36, 0.0), 0.16, None, Color::from_rgba(255, 255, 255, 255));
+        }
+    }
 }
 
 /// Orbit camera helper shared by studio + play.
