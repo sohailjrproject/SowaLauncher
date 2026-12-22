@@ -1,0 +1,12 @@
+[package]
+name = "sowa"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "Sowa"
+path = "src/main.rs"
+
+[dependencies]
+macroquad = "0.4"
+sowa-core = { path = "../core" }
