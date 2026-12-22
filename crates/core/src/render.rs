@@ -114,6 +114,58 @@ fn shaded_box_a(center: Vec3, size: Vec3, color: [u8; 3], alpha: f32) {
     });
 }
 
+/// Imported mesh: flat-shaded triangles, per-vertex colors, yaw rotation.
+/// Chunked into <=16000-vert macroquad meshes (u16 indices).
+fn draw_mesh_block(b: &crate::model::Block, center: Vec3) {
+    let Some(m) = &b.mesh else {
+        shaded_box(center, vec3(b.size[0], b.size[1], b.size[2]), b.color);
+        return;
+    };
+    let a = b.rotation.to_radians();
+    let (sn, cs) = (a.sin(), a.cos());
+    let xf = |v: [f32; 3]| -> Vec3 {
+        center + vec3(v[0] * cs + v[2] * sn, v[1], -v[0] * sn + v[2] * cs)
+    };
+    let mut vertices: Vec<Vertex> = Vec::new();
+    let mut indices: Vec<u16> = Vec::new();
+    let flush = |vertices: &mut Vec<Vertex>, indices: &mut Vec<u16>| {
+        if !indices.is_empty() {
+            draw_mesh(&Mesh {
+                vertices: std::mem::take(vertices),
+                indices: std::mem::take(indices),
+                texture: None,
+            });
+        }
+    };
+    for tri in &m.tris {
+        if vertices.len() > 16000 {
+            flush(&mut vertices, &mut indices);
+        }
+        let pts: Vec<Vec3> = tri
+            .iter()
+            .map(|&i| m.verts.get(i as usize).copied().unwrap_or([0.0; 3]))
+            .map(xf)
+            .collect();
+        let n = (pts[1] - pts[0]).cross(pts[2] - pts[0]);
+        let nl = n.length();
+        let ny = if nl > 0.0001 { (n.y / nl).abs() } else { 0.5 };
+        let f = 0.62 + 0.5 * ny;
+        let base = vertices.len() as u16;
+        for (k, p) in pts.iter().enumerate() {
+            let c = m
+                .colors
+                .get(tri[k] as usize)
+                .copied()
+                .unwrap_or(b.color);
+            let mut cc = shade(c, f);
+            cc.a = 1.0 - b.transparency.clamp(0.0, 0.95);
+            vertices.push(Vertex::new(p.x, p.y, p.z, 0.0, 0.0, cc));
+        }
+        indices.extend_from_slice(&[base, base + 1, base + 2]);
+    }
+    flush(&mut vertices, &mut indices);
+}
+
 pub fn draw_place(place: &Place, t: f32, collected: Option<&[bool]>, selected: Option<usize>) {
     for (i, b) in place.blocks.iter().enumerate() {
         if b.kind == Kind::Coin {
@@ -333,6 +385,9 @@ pub fn draw_place(place: &Place, t: f32, collected: Option<&[bool]>, selected: O
                 let pulse = 0.85 + (t * 4.0).sin() * 0.15;
                 draw_cylinder(vec3(center.x, center.y - b.size[1] / 2.0, center.z), b.size[0] / 2.0 * pulse, b.size[0] / 2.0 * pulse, b.size[1], None, col(b.color));
                 draw_cylinder_wires(vec3(center.x, center.y - b.size[1] / 2.0, center.z), b.size[0] / 2.0, b.size[0] / 2.0, b.size[1] + 0.6, None, shade(b.color, 1.25));
+            }
+            Kind::Mesh => {
+                draw_mesh_block(b, center);
             }
             Kind::Normal => {
                 let (mc, al) = material_color(b);

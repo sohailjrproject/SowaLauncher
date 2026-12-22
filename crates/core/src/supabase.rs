@@ -794,3 +794,61 @@ mod tests {
         assert!(parse_rfc3339_unix("garbage").is_none());
     }
 }
+
+// ---------- Sowas currency (needs currency.sql migration; graceful 404) ----------
+
+#[derive(Clone, Debug, Default)]
+pub struct ServerWallet {
+    pub balance: i64,
+    pub owned: Vec<String>,
+    pub equipped_trail: Option<String>,
+}
+
+fn wallet_from(v: &Value) -> Option<ServerWallet> {
+    Some(ServerWallet {
+        balance: v.get("balance")?.as_i64()?,
+        owned: v
+            .get("owned")
+            .and_then(|o| o.as_array())
+            .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+            .unwrap_or_default(),
+        equipped_trail: v
+            .get("equipped_trail")
+            .and_then(|x| x.as_str())
+            .map(|s| s.to_string()),
+    })
+}
+
+fn rpc_wallet(s: &Session, name: &str, body: Value) -> Result<ServerWallet, String> {
+    let (status, v) = call(
+        "POST",
+        &format!("/rest/v1/rpc/{name}"),
+        Some(body),
+        Some(&s.access_token),
+        None,
+    )?;
+    if status == 404 {
+        return Err("currency_not_installed".into());
+    }
+    if !(200..300).contains(&status) {
+        return Err(error_message(status, &v));
+    }
+    wallet_from(&v).ok_or_else(|| "Bad wallet response.".into())
+}
+
+pub fn fetch_wallet(s: &Session) -> Result<ServerWallet, String> {
+    rpc_wallet(s, "get_wallet", json!({}))
+}
+pub fn claim_daily(s: &Session) -> Result<ServerWallet, String> {
+    rpc_wallet(s, "claim_daily", json!({}))
+}
+pub fn buy_item(s: &Session, item_id: &str) -> Result<ServerWallet, String> {
+    rpc_wallet(s, "buy_item", json!({ "p_item_id": item_id }))
+}
+pub fn equip_trail(s: &Session, item_id: Option<&str>) -> Result<ServerWallet, String> {
+    rpc_wallet(s, "equip_trail", json!({ "p_item_id": item_id }))
+}
+/// Server-validated earn (daily/play/win/publish kinds, rate-limited in SQL).
+pub fn earn_sowas(s: &Session, kind: &str) -> Result<ServerWallet, String> {
+    rpc_wallet(s, "earn_sowas", json!({ "p_kind": kind }))
+}

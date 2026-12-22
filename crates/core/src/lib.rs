@@ -3,6 +3,7 @@
 
 pub mod avatar;
 pub mod friends;
+pub mod import;
 pub mod install;
 pub mod model;
 pub mod net;
@@ -13,6 +14,7 @@ pub mod sound;
 pub mod supabase;
 pub mod update;
 pub mod ui;
+pub mod wallet;
 
 pub use model::{Axis, Block, Kind, Place};
 pub use physics::{step_player, PlayerState, StepEvents};

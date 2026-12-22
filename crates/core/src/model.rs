@@ -20,6 +20,7 @@ pub enum Kind {
     Sign,
     Teleporter,
     Npc,
+    Mesh,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize, Default)]
@@ -72,7 +73,7 @@ impl Material {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 17] = [
+    pub const ALL: [Kind; 18] = [
         Kind::Normal,
         Kind::Bounce,
         Kind::Coin,
@@ -90,6 +91,7 @@ impl Kind {
         Kind::Sign,
         Kind::Teleporter,
         Kind::Npc,
+        Kind::Mesh,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -110,12 +112,13 @@ impl Kind {
             Kind::Sign => "Text Sign",
             Kind::Teleporter => "Teleporter",
             Kind::Npc => "NPC",
+            Kind::Mesh => "Imported Mesh",
         }
     }
     /// Solid kinds collide. Coins/goal/spawn/speed pads/checkpoints are
     /// flush triggers you run over, not walls you bump into.
     pub fn solid(self) -> bool {
-        matches!(self, Kind::Normal | Kind::Bounce | Kind::Kill | Kind::Moving | Kind::MegaBounce | Kind::Door | Kind::Sign)
+        matches!(self, Kind::Normal | Kind::Bounce | Kind::Kill | Kind::Moving | Kind::MegaBounce | Kind::Door | Kind::Sign | Kind::Mesh)
     }
     pub fn default_color(self) -> [u8; 3] {
         match self {
@@ -136,6 +139,7 @@ impl Kind {
             Kind::Sign => [180, 130, 80],
             Kind::Teleporter => [168, 85, 247],
             Kind::Npc => [74, 222, 128],
+            Kind::Mesh => [180, 184, 200],
         }
     }
     pub fn default_size(self) -> [f32; 3] {
@@ -155,6 +159,7 @@ impl Kind {
             Kind::Teleporter => [3.0, 0.4, 3.0],
             Kind::Npc => [1.6, 2.2, 1.6],
             Kind::Moving => [4.0, 0.8, 4.0],
+            Kind::Mesh => [4.0, 4.0, 4.0],
             _ => [2.0, 2.0, 2.0],
         }
     }
@@ -182,6 +187,16 @@ impl Axis {
             Axis::Z => Axis::X,
         }
     }
+}
+
+/// Imported 3D mesh (Blender OBJ/glTF, capped + simplified on import).
+/// Vertices are local, centered on the block pos; AABB = block size.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct MeshData {
+    pub verts: Vec<[f32; 3]>,
+    pub tris: Vec<[u32; 3]>,
+    #[serde(default)]
+    pub colors: Vec<[u8; 3]>, // per-vertex, may be empty
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -216,6 +231,8 @@ pub struct Block {
     /// Sign/NPC text, or button->door link name.
     #[serde(default)]
     pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mesh: Option<MeshData>,
 }
 
 fn default_true() -> bool {
@@ -249,6 +266,7 @@ impl Block {
             collide: true,
             anchored: true,
             rotation: 0.0,
+            mesh: None,
             text: match kind {
                 Kind::Sign => "Hello!".to_string(),
                 Kind::Npc => "Hi! Welcome to my game!".to_string(),

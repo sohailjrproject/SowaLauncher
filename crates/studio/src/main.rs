@@ -47,6 +47,7 @@ enum Focus {
     Author,
     ObjName,
     ObjText,
+    ImportPath,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -96,6 +97,9 @@ struct Editor {
     auth_rx: Option<Receiver<Result<Session, String>>>,
     publish_rx: Option<Receiver<Result<String, String>>>,
     show_login: bool,
+    show_import: bool,
+    import_path: String,
+    palette: ui::Palette,
     login_user: String,
     login_pass: String,
     signup_mode: bool,
@@ -143,6 +147,9 @@ impl Editor {
             auth_rx: None,
             publish_rx: None,
             show_login: false,
+            show_import: false,
+            import_path: String::new(),
+            palette: ui::Palette::default(),
             login_user: String::new(),
             login_pass: String::new(),
             signup_mode: false,
@@ -177,6 +184,36 @@ impl Editor {
             self.place = p;
             self.selected = None;
             self.status = "Redone.".into();
+        }
+    }
+    fn do_import(&mut self, path: &std::path::Path) {
+        match sowa_core::import::import_file(path) {
+            Ok(mut report) => {
+                if report.blocks.is_empty() {
+                    self.status = format!("Nothing importable found. {}", report.summary());
+                    return;
+                }
+                self.snapshot();
+                let first = self.place.blocks.len();
+                let summary = report.summary();
+                let name = report.place_name.take();
+                self.place.blocks.append(&mut report.blocks);
+                self.selected = Some(first);
+                self.tool = Tool::Select;
+                if let Some(n) = name {
+                    if self.place.name == "My Game" || self.place.name.is_empty() {
+                        self.place.name = n;
+                    }
+                }
+                // frame camera on imported content
+                let b = &self.place.blocks[first];
+                self.cam.target = vec3(b.pos[0], b.pos[1] + 2.0, b.pos[2]);
+                self.cam.dist = 55.0;
+                self.status = format!("{summary} Undo removes them.");
+            }
+            Err(e) => {
+                self.status = format!("Import failed: {e}");
+            }
         }
     }
     fn duplicate_selected(&mut self) {
@@ -262,6 +299,26 @@ async fn main() {
         });
         match state.as_str() {
             "publish" => ed.show_publish = true,
+            "import" => ed.show_import = true,
+            "palette" => ed.palette.open = true,
+            "imported" => {
+                // sample Roblox-style import + Blender mesh, for QA shot
+                let rbxlx = include_str!("../../core/tests/sample.rbxlx");
+                let dir = std::env::temp_dir();
+                let f = dir.join("sowa_sample.rbxlx");
+                let _ = std::fs::write(&f, rbxlx);
+                ed.place = Place::new("Imported Place");
+                ed.do_import(&f);
+                let obj = "o Crystal\nv 0 3 0\nv -1.4 0.8 0\nv 1.4 0.8 0\nv 0 0.8 -1.4\nv 0 0.8 1.4\nv 0 -1.6 0\nusemtl gem\nf 1 2 3\nf 1 3 5\nf 1 5 4\nf 1 4 2\nf 6 3 2\nf 6 5 3\nf 6 4 5\nf 6 2 4\n";
+                let of = dir.join("sowa_crystal.obj");
+                let _ = std::fs::write(&of, obj);
+                let _ = std::fs::write(dir.join("sowa_crystal.mtl"), "newmtl gem\nKd 0.45 0.36 1.0\n");
+                ed.do_import(&of);
+                if let Some(b) = ed.place.blocks.last_mut() {
+                    b.pos = [10.0, 3.0, -8.0];
+                }
+                ed.cam = OrbitCam { yaw: 0.55, pitch: 0.52, dist: 78.0, target: vec3(0.0, 2.0, -4.0) };
+            }
             "login" => { ed.session = None; ed.show_login = true; }
             "load" => ed.show_load = true,
             "model" => ed.tab = 1,
@@ -330,9 +387,20 @@ async fn main() {
                 match result {
                     Ok(_) => {
                         ed.status = format!(
-                            "Published '{}' ONLINE! It now shows in Sowa > Online Games for everyone.",
+                            "Published '{}' ONLINE! +100 Sowas earned. It now shows in Sowa for everyone.",
                             ed.place.name
                         );
+                        if let Some(sess) = &ed.session {
+                            let sess2 = sess.clone();
+                            std::thread::spawn(move || {
+                                let _ = supabase::earn_sowas(&sess2, "publish");
+                            });
+                        }
+                        {
+                            let mut w = sowa_core::wallet::load_wallet();
+                            w.earn(sowa_core::wallet::PUBLISH_REWARD, "publishing a game");
+                            sowa_core::wallet::save_wallet(&w);
+                        }
                         ed.show_publish = false;
                         ed.focus = Focus::None;
                     }
@@ -363,6 +431,12 @@ async fn main() {
             ed.cam.pitch = (ed.cam.pitch + d.y * 3.2).clamp(0.05, 1.45);
         }
         let (mx, my) = mouse_position();
+        // Drag & drop import: drop a .rbxlx/.rbxmx/.obj/.gltf/.glb file
+        for dropped in get_dropped_files() {
+            if let Some(path) = &dropped.path {
+                ed.do_import(path);
+            }
+        }
         let over_viewport = mx > 220.0 && mx < sw - 316.0 && my > 124.0 && my < sh - 50.0
             && !ed.show_publish && !ed.show_load && !ed.show_login;
         if over_viewport {
@@ -638,7 +712,7 @@ async fn main() {
             let tx = 210.0 + i as f32 * 86.0;
             let active = ed.tab == i;
             if active {
-                ui::rounded(tx, 10.0, 78.0, 40.0, 10.0, Color::new(0.486, 0.361, 1.0, 0.25));
+                ui::rounded(tx, 10.0, 78.0, 40.0, 10.0, Color::new(0.369, 0.416, 0.824, 0.28));
                 ui::rounded(tx + 14.0, 46.0, 50.0, 3.0, 1.5, ui::ACCENT);
             }
             if ui::button(tx, 10.0, 78.0, 40.0, name, false) {
@@ -737,6 +811,10 @@ async fn main() {
                 }
                 if ui::button(954.0, ry, 110.0, 44.0, if ed.snap { "Snap: ON" } else { "Snap: off" }, ed.snap) {
                     ed.snap = !ed.snap;
+                }
+                if ui::button_icon(1072.0, ry, 150.0, 44.0, ui::IconKind::Upload, "Import 3D", true) {
+                    ed.show_import = true;
+                    ed.focus = Focus::ImportPath;
                 }
             }
             2 => {
@@ -847,7 +925,7 @@ async fn main() {
                 }
             }
         } else {
-            for (i, kind) in Kind::ALL.iter().enumerate() {
+            for (i, kind) in Kind::ALL.iter().filter(|k| **k != Kind::Mesh).enumerate() {
                 let x = 16.0 + (i % 2) as f32 * 96.0;
                 let y = 206.0 + (i / 2) as f32 * 34.0;
                 let active = ed.tool == Tool::Place && ed.kind == *kind;
@@ -872,7 +950,7 @@ async fn main() {
                 let c = kind.default_color();
                 ui::rounded(x + 5.0, y + 8.0, 14.0, 14.0, 4.0, Color::from_rgba(c[0], c[1], c[2], 255));
             }
-            let cy = 206.0 + ((Kind::ALL.len() + 1) / 2) as f32 * 34.0 + 14.0;
+            let cy = 206.0 + ((Kind::ALL.len()) / 2) as f32 * 34.0 + 14.0;
             ui::icon(ui::IconKind::Paint, 30.0, cy - 6.0, 18.0, ui::ACCENT2);
             ui::label(46.0, cy, "COLOR", 17.0, ui::TEXT);
             for (i, c) in PALETTE.iter().enumerate() {
@@ -1043,7 +1121,7 @@ async fn main() {
             Tool::Select => "Select", Tool::Move => "Move", Tool::Scale => "Scale",
             Tool::Rotate => "Rotate", Tool::Place => "Place", Tool::Erase => "ERASE",
         };
-        let info = format!("Tool: {}   Objects: {}", tool_name, ed.place.blocks.len());
+        let info = format!("Tool: {}   Objects: {}   Ctrl+K commands", tool_name, ed.place.blocks.len());
         let iw = ui::text_width(&info, 16.0);
         ui::label(sw - iw - 16.0, sh - 16.0, &info, 16.0, if ed.tool == Tool::Erase { Color::new(1.0, 0.55, 0.5, 1.0) } else { ui::MUTED });
 
@@ -1230,6 +1308,77 @@ async fn main() {
             }
         }
 
+        // ---------- import dialog ----------
+        if ed.show_import {
+            draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.0, 0.0, 0.0, 0.55));
+            let cx = sw / 2.0;
+            let cy = sh / 2.0;
+            ui::panel(cx - 340.0, cy - 210.0, 680.0, 420.0);
+            ui::centered(cx, cy - 158.0, "Import 3D", 34.0, ui::TEXT);
+            ui::centered(cx, cy - 124.0, "Roblox place/model (.rbxlx / .rbxmx) or Blender mesh (.obj / .gltf / .glb)", 17.0, ui::MUTED);
+            ui::centered(cx, cy - 100.0, "Tip: you can also drag & drop the file straight onto this window.", 16.0, ui::MUTED);
+            ui::label(cx - 300.0, cy - 58.0, "File path", 17.0, ui::MUTED);
+            if ui::text_field(cx - 300.0, cy - 48.0, 600.0, 46.0, &ed.import_path.clone(),
+                "C:\\Users\\you\\Downloads\\myplace.rbxlx", ed.focus == Focus::ImportPath)
+            {
+                ed.focus = Focus::ImportPath;
+            }
+            if ed.focus == Focus::ImportPath {
+                ui::edit_text(&mut ed.import_path, 260);
+            }
+            ui::label(cx - 300.0, cy + 34.0, "Parts, wedges, colors, materials and spawn import. Scripts are never", 16.0, ui::FAINT);
+            ui::label(cx - 300.0, cy + 56.0, "imported or run. MeshParts/decals are skipped and counted in Output.", 16.0, ui::FAINT);
+            ui::label(cx - 300.0, cy + 78.0, "Binary .rbxl? In Roblox Studio: File > Save to File As > .rbxlx first.", 16.0, ui::FAINT);
+            let do_it = ui::button(cx - 300.0, cy + 104.0, 290.0, 52.0, "IMPORT", true)
+                || (ed.focus == Focus::ImportPath && is_key_pressed(KeyCode::Enter));
+            if do_it {
+                let path = ed.import_path.trim().trim_matches('"').to_string();
+                if path.is_empty() {
+                    ed.status = "Paste a file path first, or drag & drop the file.".into();
+                } else {
+                    ed.do_import(std::path::Path::new(&path));
+                    ed.show_import = false;
+                }
+            }
+            if ui::button(cx + 10.0, cy + 104.0, 290.0, 52.0, "Cancel", false)
+                || is_key_pressed(KeyCode::Escape)
+            {
+                ed.show_import = false;
+            }
+        }
+        // Ctrl+K command palette
+        ed.palette.handle_toggle();
+        if ed.palette.open {
+            let items: [(&str, &str); 12] = [
+                ("Select tool", "V"), ("Move tool", "M"), ("Scale tool", ""),
+                ("Rotate tool", "R"), ("Place part", ""), ("Erase one object", ""),
+                ("Import 3D (Roblox / Blender)", ""), ("Playtest", "F5"),
+                ("Publish game (+100 Sowas)", ""), ("Save draft", "Ctrl S"),
+                ("Duplicate selected", "Ctrl D"), ("Undo", "Ctrl Z"),
+            ];
+            if let Some(choice) = ed.palette.draw(&items) {
+                match choice {
+                    0 => ed.tool = Tool::Select,
+                    1 => ed.tool = Tool::Move,
+                    2 => ed.tool = Tool::Scale,
+                    3 => ed.tool = Tool::Rotate,
+                    4 => ed.tool = Tool::Place,
+                    5 => ed.tool = Tool::Erase,
+                    6 => { ed.show_import = true; ed.focus = Focus::ImportPath; }
+                    7 => {
+                        ed.player = Some(PlayerState::new(&ed.place));
+                        ed.play_time = 0.0;
+                        ed.won = false;
+                        ed.mode = Mode::Playtest;
+                        ed.cam.yaw = 0.0; ed.cam.pitch = 0.32; ed.cam.dist = 13.0;
+                    }
+                    8 => { ed.show_publish = true; ed.focus = Focus::Name; }
+                    9 => ed.save_draft(),
+                    10 => ed.duplicate_selected(),
+                    _ => ed.do_undo(),
+                }
+            }
+        }
         if let Some((_, path)) = &shot {
             shot_frames += 1;
             if shot_frames >= 25 {

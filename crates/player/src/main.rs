@@ -18,6 +18,7 @@ use sowa_core::render::{draw_avatar_custom, draw_dynamic, draw_place, sky_color,
 use sowa_core::sound::Sounds;
 use sowa_core::supabase::{self, FriendsData, LiveServer, OnlineGame, Session};
 use sowa_core::ui;
+use sowa_core::wallet::{self, ItemKind, Wallet};
 
 fn window_conf() -> Conf {
     Conf {
@@ -38,6 +39,7 @@ enum Screen {
     Avatar,
     Multi,
     Friends,
+    Shop,
     Play,
     Win,
 }
@@ -455,6 +457,15 @@ async fn main() {
     ];
     let mut recent_names: Vec<String> = load_recent();
     let mut recent_timer = 0.0f32;
+    // --- Sowas wallet / shop / palette (v0.6) ---
+    let mut wallet: Wallet = wallet::load_wallet();
+    let mut wallet_server = false; // true once currency.sql migration answers
+    let mut wallet_rx: Option<Receiver<Result<supabase::ServerWallet, String>>> = None;
+    let mut shop_status = String::new();
+    let mut palette = ui::Palette::default();
+    let mut trail_hist: Vec<[f32; 3]> = Vec::new();
+    let mut earned_play = false;
+    let mut earned_win = false;
     // Installer-first flow: a downloaded (not installed) exe on Windows
     // opens ONLY the setup window, installs, then launches installed Sowa.
     let needs_setup = cfg!(windows) && !install::is_installed();
@@ -517,6 +528,13 @@ async fn main() {
             "mygames" => { list_mode = 1; screen = Screen::Home; }
             "servers" => { list_mode = 2; screen = Screen::Home; }
             "friends" => screen = Screen::Friends,
+            "shop" | "wallet" => {
+                wallet.balance = 350;
+                wallet.owned = vec!["hat_cap_indigo".into(), "trail_indigo".into()];
+                wallet.equipped_trail = Some("trail_indigo".into());
+                screen = Screen::Shop;
+            }
+            "palette" => { screen = Screen::Home; palette.open = true; }
             "avatar" => screen = Screen::Avatar,
             "multi" => screen = Screen::Multi,
             "game" | "pause" => {
@@ -585,6 +603,12 @@ async fn main() {
                                 let _ = tx.send(supabase::fetch_servers(&sess3));
                             });
                             servers_rx = Some(rx3);
+                            let (tx, rx4) = std::sync::mpsc::channel();
+                            let sess4 = session.clone().unwrap();
+                            std::thread::spawn(move || {
+                                let _ = tx.send(supabase::fetch_wallet(&sess4));
+                            });
+                            wallet_rx = Some(rx4);
                         }
                     }
                     Err(e) => {
@@ -644,6 +668,65 @@ async fn main() {
                         Err(e) => status = e,
                     },
                     Err(e) => status = e,
+                }
+            }
+        }
+        if let Some(rx) = &wallet_rx {
+            if let Ok(result) = rx.try_recv() {
+                wallet_rx = None;
+                match result {
+                    Ok(sw) => {
+                        wallet_server = true;
+                        wallet.balance = sw.balance;
+                        wallet.owned = sw.owned;
+                        wallet.equipped_trail = sw.equipped_trail;
+                        wallet::save_wallet(&wallet);
+                    }
+                    Err(e) if e == "currency_not_installed" => {
+                        wallet_server = false;
+                    }
+                    Err(e) => shop_status = e,
+                }
+            }
+        }
+        // Earn Sowas: +5 starting a game, +25 winning (server-validated
+        // when the migration is live, local wallet until then).
+        {
+            let playing = matches!(screen, Screen::Play) && game.is_some();
+            if playing && !earned_play {
+                earned_play = true;
+                earned_win = false;
+                if wallet_server {
+                    if let Some(sess) = &session {
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        let sess2 = sess.clone();
+                        std::thread::spawn(move || {
+                            let _ = tx.send(supabase::earn_sowas(&sess2, "play"));
+                        });
+                        wallet_rx = Some(rx);
+                    }
+                } else {
+                    wallet.earn(wallet::PLAY_REWARD, "playing a game");
+                    wallet::save_wallet(&wallet);
+                }
+            }
+            if !playing && !matches!(screen, Screen::Win) {
+                earned_play = false;
+            }
+            if matches!(screen, Screen::Win) && !earned_win {
+                earned_win = true;
+                if wallet_server {
+                    if let Some(sess) = &session {
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        let sess2 = sess.clone();
+                        std::thread::spawn(move || {
+                            let _ = tx.send(supabase::earn_sowas(&sess2, "win"));
+                        });
+                        wallet_rx = Some(rx);
+                    }
+                } else {
+                    wallet.earn(wallet::WIN_REWARD, "winning a game");
+                    wallet::save_wallet(&wallet);
                 }
             }
         }
@@ -952,13 +1035,14 @@ async fn main() {
                 draw_rectangle(0.0, 0.0, 56.0, sh, ui::L_CARD);
                 draw_rectangle(56.0, 0.0, 1.0, sh, ui::L_BORDER);
                 ui::logo(10.0, 12.0, 36.0);
-                let rail: [(ui::IconKind, i32); 7] = [
+                let rail: [(ui::IconKind, i32); 8] = [
                     (ui::IconKind::Home, 0),
                     (ui::IconKind::Compass, 1),
                     (ui::IconKind::Grid, 2),
                     (ui::IconKind::Server, 3),
                     (ui::IconKind::Friends, 4),
                     (ui::IconKind::Avatar, 5),
+                    (ui::IconKind::Coin, 7),
                     (ui::IconKind::Gamepad, 6),
                 ];
                 for (i, (kind, id)) in rail.iter().enumerate() {
@@ -984,6 +1068,7 @@ async fn main() {
                             3 => { list_mode = 2; scroll_target = 0.0; }
                             4 => { acct_timer = 99.0; presence_timer = 99.0; screen = Screen::Friends; }
                             5 => screen = Screen::Avatar,
+                            7 => screen = Screen::Shop,
                             _ => { games = load_library(); screen = Screen::Multi; }
                         }
                     }
@@ -1024,6 +1109,14 @@ async fn main() {
                             });
                         }
                     }
+                }
+                {
+                    let bw = ui::balance_pill_width(wallet.balance);
+                    if ui::balance_pill(sw - 128.0 - bw, 14.0, wallet.balance) {
+                        screen = Screen::Shop;
+                    }
+                    let kw = ui::keycap(sw / 2.0 + search_w / 2.0 + 10.0, 22.0, "Ctrl K");
+                    let _ = kw;
                 }
                 ui::icon(ui::IconKind::Bell, sw - 96.0, 32.0, 24.0, ui::L_MUTED);
                 if !acct_friends.incoming.is_empty() {
@@ -1722,12 +1815,164 @@ async fn main() {
                         });
                     }
                 }
-                ui::centered(cx, screen_height() - 16.0, "Saved automatically + synced to your account", 15.0, ui::L_MUTED);
+                ui::centered(cx, screen_height() - 88.0, "Saved automatically + synced to your account", 15.0, ui::L_MUTED);
                 if ui::button_light(cx - 110.0, screen_height() - 72.0, 220.0, 50.0, "Back", true)
                     || is_key_pressed(KeyCode::Escape)
                 {
                     sounds.click();
                     screen = Screen::Home;
+                }
+            }
+
+            Screen::Shop => {
+                clear_background(ui::L_BG);
+                let sw = screen_width();
+                let sh = screen_height();
+                draw_rectangle(0.0, 0.0, 56.0, sh, ui::L_CARD);
+                draw_rectangle(56.0, 0.0, 1.0, sh, ui::L_BORDER);
+                ui::logo(10.0, 12.0, 36.0);
+                ui::icon(ui::IconKind::Home, 28.0, 86.0, 25.0, ui::L_MUTED);
+                if ui::click_in(8.0, 64.0, 40.0, 44.0) || is_key_pressed(KeyCode::Escape) {
+                    screen = Screen::Home;
+                }
+                let cx0 = 84.0;
+                let cw = sw - cx0 - 28.0;
+                ui::label(cx0, 46.0, "Shop", 30.0, ui::L_TEXT);
+                ui::label(cx0, 72.0, "Spend Sowas on hats, shirts and trails. Earn by playing, winning, publishing.", 16.0, ui::L_MUTED);
+                // wallet card
+                ui::panel_light(cx0, 88.0, cw, 92.0);
+                ui::coin_icon(cx0 + 44.0, 134.0, 26.0);
+                ui::label(cx0 + 84.0, 128.0, &format!("{} Sowas", wallet.balance), 30.0, ui::L_TEXT);
+                ui::label(cx0 + 84.0, 156.0,
+                    if wallet_server { "Server wallet - balance is saved to your account." }
+                    else { "Local wallet - owner: paste docs/currency.sql in Supabase to make balances server-side." },
+                    15.0, ui::L_MUTED);
+                let daily_done = wallet.last_daily_day == wallet::today_day() && !wallet_server;
+                if ui::button_light_icon(cx0 + cw - 252.0, 110.0, 228.0, 48.0, Some(ui::IconKind::Coin),
+                    if daily_done { "Daily claimed" } else { "Claim daily +50" }, !daily_done)
+                {
+                    sounds.click();
+                    if wallet_server {
+                        if let Some(sess) = &session {
+                            let (tx, rx) = std::sync::mpsc::channel();
+                            let sess2 = sess.clone();
+                            std::thread::spawn(move || {
+                                let _ = tx.send(supabase::claim_daily(&sess2));
+                            });
+                            wallet_rx = Some(rx);
+                        }
+                    } else {
+                        match wallet.claim_daily(wallet::today_day()) {
+                            Ok(n) => {
+                                shop_status = format!("+{n} Sowas claimed!");
+                                wallet::save_wallet(&wallet);
+                            }
+                            Err(e) => shop_status = e,
+                        }
+                    }
+                }
+                // catalog grid: dense Linear rows in cards
+                let cols = ((cw / 210.0) as usize).clamp(3, 6);
+                let gap = 12.0;
+                let card_w = (cw - gap * (cols as f32 - 1.0)) / cols as f32;
+                let card_h = 146.0;
+                let mut buy_id: Option<&'static str> = None;
+                let mut equip_id: Option<Option<String>> = None;
+                for (i, it) in wallet::CATALOG.iter().enumerate() {
+                    let gx = cx0 + (i % cols) as f32 * (card_w + gap);
+                    let gy = 194.0 + (i / cols) as f32 * (card_h + gap);
+                    if gy + card_h > sh - 44.0 { break; }
+                    ui::card(gx, gy, card_w, card_h);
+                    // preview
+                    let mut pav = avatar;
+                    match it.kind {
+                        ItemKind::Hat => { pav.hat = it.hat.unwrap_or(HatStyle::Cap); pav.hat_color = it.color; }
+                        ItemKind::ShirtColor => { pav.shirt = it.color; }
+                        ItemKind::Trail => {}
+                    }
+                    if it.kind == ItemKind::Trail {
+                        for k in 0..5 {
+                            let c = Color::from_rgba(it.color[0], it.color[1], it.color[2], (60 + k * 45) as u8);
+                            draw_circle(gx + 34.0 + k as f32 * 22.0, gy + 58.0 - k as f32 * 7.0, 7.0 + k as f32 * 2.0, c);
+                        }
+                        ui::avatar_mini(gx + card_w - 42.0, gy + 14.0, 15.0, &pav);
+                    } else {
+                        ui::avatar_mini(gx + card_w / 2.0, gy + 12.0, 21.0, &pav);
+                    }
+                    ui::centered(gx + card_w / 2.0, gy + 90.0, it.name, 17.0, ui::L_TEXT);
+                    let owned = wallet.owns(it.id);
+                    let equipped = wallet.equipped_trail.as_deref() == Some(it.id);
+                    if owned {
+                        let label = if equipped { "Equipped" } else { "Equip" };
+                        if ui::button_light(gx + 14.0, gy + card_h - 50.0, card_w - 28.0, 38.0, label, equipped) {
+                            equip_id = Some(if equipped { None } else { Some(it.id.to_string()) });
+                            // hats/shirts equip instantly on the avatar
+                            match it.kind {
+                                ItemKind::Hat => { avatar.hat = it.hat.unwrap_or(HatStyle::Cap); avatar.hat_color = it.color; }
+                                ItemKind::ShirtColor => { avatar.shirt = it.color; }
+                                ItemKind::Trail => {}
+                            }
+                            let _ = save_avatar(&avatar);
+                            if let Some(sess) = &session {
+                                let (sess2, av) = (sess.clone(), avatar);
+                                std::thread::spawn(move || { let _ = supabase::sync_avatar(&sess2, &av); });
+                            }
+                            shop_status = format!("{} equipped!", it.name);
+                        }
+                    } else {
+                        let label = format!("{} Sowas", it.price);
+                        if ui::button_light_icon(gx + 14.0, gy + card_h - 50.0, card_w - 28.0, 38.0,
+                            Some(ui::IconKind::Coin), &label, wallet.balance >= it.price)
+                        {
+                            buy_id = Some(it.id);
+                        }
+                    }
+                }
+                if let Some(id) = buy_id {
+                    sounds.click();
+                    if wallet_server {
+                        if let Some(sess) = &session {
+                            let (tx, rx) = std::sync::mpsc::channel();
+                            let sess2 = sess.clone();
+                            std::thread::spawn(move || {
+                                let _ = tx.send(supabase::buy_item(&sess2, id));
+                            });
+                            wallet_rx = Some(rx);
+                            shop_status = "Buying...".into();
+                        }
+                    } else {
+                        match wallet.buy(id) {
+                            Ok(it) => {
+                                shop_status = format!("Bought {}! Equip it below.", it.name);
+                                wallet::save_wallet(&wallet);
+                            }
+                            Err(e) => shop_status = e,
+                        }
+                    }
+                }
+                if let Some(eq) = equip_id {
+                    // only trails persist as equipped_trail; hat/shirt already applied
+                    let is_trail = eq.as_deref().and_then(wallet::item).map(|i| i.kind == ItemKind::Trail).unwrap_or(true);
+                    if is_trail {
+                        wallet.equipped_trail = eq.clone();
+                        wallet::save_wallet(&wallet);
+                        if wallet_server {
+                            if let Some(sess) = &session {
+                                let (tx, rx) = std::sync::mpsc::channel();
+                                let sess2 = sess.clone();
+                                std::thread::spawn(move || {
+                                    let _ = tx.send(supabase::equip_trail(&sess2, eq.as_deref()));
+                                });
+                                wallet_rx = Some(rx);
+                            }
+                        }
+                    }
+                }
+                if !shop_status.is_empty() {
+                    ui::label(cx0, sh - 16.0, &shop_status.clone(), 16.0, ui::L_TEAL);
+                }
+                if !wallet.history.is_empty() {
+                    ui::label(cx0 + cw - 320.0, sh - 16.0, &wallet.history[0].clone(), 15.0, ui::L_MUTED);
                 }
             }
             Screen::Play | Screen::Win => {
@@ -1897,6 +2142,31 @@ async fn main() {
                     if g.cam.dist > 2.4 {
                         draw_avatar_custom(&g.player, &avatar);
                     }
+                    // equipped trail: fading spheres along recent path
+                    if let Some(tc) = wallet.trail_color() {
+                        trail_hist.push([g.player.pos[0], g.player.pos[1] + 0.6, g.player.pos[2]]);
+                        if trail_hist.len() > 42 {
+                            trail_hist.remove(0);
+                        }
+                        let rainbow = wallet.equipped_trail.as_deref() == Some("trail_rainbow");
+                        for (i, tp) in trail_hist.iter().enumerate() {
+                            let f = i as f32 / trail_hist.len().max(1) as f32;
+                            let c = if rainbow {
+                                let hue = (g.time * 0.7 + f) % 1.0;
+                                let (r, gg, b) = (
+                                    (hue * 6.0).sin().abs(),
+                                    ((hue + 0.33) * 6.0).sin().abs(),
+                                    ((hue + 0.66) * 6.0).sin().abs(),
+                                );
+                                Color::new(r, gg, b, f * 0.75)
+                            } else {
+                                Color::from_rgba(tc[0], tc[1], tc[2], (f * 190.0) as u8)
+                            };
+                            draw_sphere(vec3(tp[0], tp[1], tp[2]), 0.10 + f * 0.22, None, c);
+                        }
+                    } else if !trail_hist.is_empty() {
+                        trail_hist.clear();
+                    }
                     if let Some(ng) = &g.net {
                         for rp in ng.remotes.values() {
                             let mut fake = PlayerState::new(&g.place);
@@ -2055,6 +2325,53 @@ async fn main() {
                     }
                 } else {
                     screen = Screen::Home;
+                }
+            }
+        }
+        // Ctrl+K command palette (Linear keyboard-first)
+        palette.handle_toggle();
+        if palette.open {
+            let items: [(&str, &str); 10] = [
+                ("Go to Home", ""),
+                ("Discover games", ""),
+                ("My Games", ""),
+                ("Live Servers", ""),
+                ("Friends", ""),
+                ("Avatar", ""),
+                ("Shop - spend Sowas", ""),
+                ("Claim daily +50 Sowas", ""),
+                ("Multiplayer - host or join", ""),
+                ("How to play", ""),
+            ];
+            if let Some(choice) = palette.draw(&items) {
+                sounds.click();
+                match choice {
+                    0 | 1 => { list_mode = 0; screen = Screen::Home; }
+                    2 => { list_mode = 1; screen = Screen::Home; }
+                    3 => { list_mode = 2; screen = Screen::Home; }
+                    4 => { acct_timer = 99.0; screen = Screen::Friends; }
+                    5 => screen = Screen::Avatar,
+                    6 => screen = Screen::Shop,
+                    7 => {
+                        if wallet_server {
+                            if let Some(sess) = &session {
+                                let (tx, rx) = std::sync::mpsc::channel();
+                                let sess2 = sess.clone();
+                                std::thread::spawn(move || {
+                                    let _ = tx.send(supabase::claim_daily(&sess2));
+                                });
+                                wallet_rx = Some(rx);
+                            }
+                        } else {
+                            match wallet.claim_daily(wallet::today_day()) {
+                                Ok(n) => { status = format!("+{n} Sowas claimed!"); wallet::save_wallet(&wallet); }
+                                Err(e) => status = e,
+                            }
+                        }
+                        screen = Screen::Shop;
+                    }
+                    8 => { games = load_library(); screen = Screen::Multi; }
+                    _ => screen = Screen::HowTo,
                 }
             }
         }

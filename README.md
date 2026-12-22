@@ -175,3 +175,30 @@ Lua scripting is the next milestone.
 
 UI font: Liberation Sans (SIL Open Font License), embedded.
 QA: `Sowa --screenshot <state> <path.png>` / `SowaStudios --screenshot <state> <path.png>` renders one state and exits (used for screenshot QA).
+
+## v0.6 — Linear-grade design, Sowas, 3D import
+
+- **Design:** near-black canvas, hairline borders, indigo accent, Inter type,
+  dense calm rows, **Ctrl+K command palette** in both apps (type to filter,
+  arrows + Enter). Geometric S logo that stays readable at 16px.
+- **Sowas (currency):** coin balance in the top bar, Shop page with hats,
+  shirt colors and trails. Earn: +50 daily claim, +5 playing, +25 winning,
+  +100 publishing. No real-money purchases, ever.
+  - Until the owner runs the migration, balances are local
+    (`Documents/Sowa/wallet.json`) and the Shop says so.
+  - **Owner one-time step:** Supabase Dashboard -> SQL Editor -> paste
+    [`docs/currency.sql`](docs/currency.sql) -> Run. Then balances,
+    inventory and daily claims are server-side and validated by RPCs
+    (`claim_daily`, `earn_sowas`, `buy_item`, `equip_trail`) with RLS —
+    the client cannot mint Sowas. Safe to re-run.
+- **3D import (Studios -> Model -> Import 3D, or drag & drop a file):**
+  - Roblox `.rbxlx` / `.rbxmx` (XML): Part/WedgePart/Spawn/Seat/etc with
+    CFrame, Size, Color, Material, transparency, collide import as Sowa
+    objects. **Scripts are never imported or run.** MeshParts/decals are
+    skipped and counted in the Output bar. Binary `.rbxl` is not supported —
+    in Roblox Studio use *File > Save to File As* and pick `.rbxlx`.
+  - Blender `.obj` (+`.mtl` colors) and `.gltf`/`.glb`: imported as a real
+    mesh object, rendered in editor + game, box (AABB) collision, stored in
+    the place file. Very large meshes are simplified (12k triangle cap).
+
+Inter font is © The Inter Project Authors, SIL Open Font License 1.1.

@@ -1,6 +1,7 @@
-//! Modern UI primitives shared by Sowa + Sowa Studios.
-//! Dark theme, rounded corners, soft shadows, 8px spacing scale,
-//! one violet accent + teal secondary. Immediate-mode: call every frame.
+//! Linear-grade UI primitives shared by Sowa + Sowa Studios (v0.6):
+//! near-black canvas, surface ladder, hairline borders, one rationed
+//! indigo accent, Inter typography, dense calm rows, keyboard-first.
+//! Inspired by Linear's design language; original Sowa mark + layout.
 
 use macroquad::prelude::*;
 use std::cell::RefCell;
@@ -9,15 +10,15 @@ thread_local! {
     static FONTS: RefCell<Option<(Font, Font)>> = const { RefCell::new(None) };
 }
 
-/// Load embedded Liberation Sans (regular + bold). Call once at startup.
+/// Load embedded Inter (regular + semibold, OFL, Latin subset).
 /// Replaces macroquad's pixel default font everywhere ui text is drawn.
 pub fn init() {
     // Fonts embedded base64 (repo push is UTF-8 only), subset to Latin.
     let regular = load_ttf_font_from_bytes(&b64_decode(include_str!(
-        "../assets/LiberationSans-Regular.ttf.b64"
+        "../assets/Inter-Regular.ttf.b64"
     )));
     let bold = load_ttf_font_from_bytes(&b64_decode(include_str!(
-        "../assets/LiberationSans-Bold.ttf.b64"
+        "../assets/Inter-SemiBold.ttf.b64"
     )));
     if let (Ok(r), Ok(b)) = (regular, bold) {
         FONTS.with(|f| *f.borrow_mut() = Some((r, b)));
@@ -64,11 +65,11 @@ fn with_font<R>(bold: bool, f: impl FnOnce(Option<&Font>) -> R) -> R {
 }
 
 pub fn text_width(text: &str, size: f32) -> f32 {
-    with_font(size >= 26.0, |font| measure_text(text, font, size as u16, 1.0).width)
+    with_font(size >= 20.0, |font| measure_text(text, font, size as u16, 1.0).width)
 }
 
 fn draw_t(text: &str, x: f32, y: f32, size: f32, color: Color) {
-    with_font(size >= 26.0, |font| {
+    with_font(size >= 20.0, |font| {
         draw_text_ex(
             text,
             x,
@@ -85,20 +86,23 @@ fn draw_t(text: &str, x: f32, y: f32, size: f32, color: Color) {
     });
 }
 
-pub const BG: Color = Color::new(0.043, 0.051, 0.078, 1.0);
-pub const INK: Color = Color::new(0.043, 0.051, 0.078, 1.0);
-pub const SIDEBAR: Color = Color::new(0.063, 0.071, 0.106, 1.0);
-pub const PANEL: Color = Color::new(0.086, 0.102, 0.149, 0.98);
-pub const CARD: Color = Color::new(0.110, 0.129, 0.188, 1.0);
-pub const PANEL2: Color = Color::new(0.141, 0.161, 0.227, 1.0);
-pub const HOVER: Color = Color::new(0.180, 0.204, 0.286, 1.0);
-pub const ACCENT: Color = Color::new(0.420, 0.300, 0.940, 1.0); // white text on it >= 4.5:1
-pub const ACCENT_HOVER: Color = Color::new(0.486, 0.361, 1.0, 1.0);
-pub const ACCENT2: Color = Color::new(0.176, 0.831, 0.749, 1.0);
-pub const TEXT: Color = Color::new(0.961, 0.969, 1.0, 1.0);
-pub const MUTED: Color = Color::new(0.596, 0.639, 0.741, 1.0);
-pub const BORDER: Color = Color::new(1.0, 1.0, 1.0, 0.08);
-pub const GREEN: Color = Color::new(0.235, 0.878, 0.471, 1.0);
+// Linear surface ladder: canvas -> sidebar -> panel -> card -> raised.
+pub const BG: Color = Color::new(0.031, 0.035, 0.039, 1.0); // #08090A
+pub const INK: Color = BG;
+pub const SIDEBAR: Color = Color::new(0.059, 0.063, 0.067, 1.0); // #0F1011
+pub const PANEL: Color = Color::new(0.078, 0.082, 0.086, 1.0); // #141516
+pub const CARD: Color = Color::new(0.098, 0.102, 0.106, 1.0); // #191A1B
+pub const PANEL2: Color = Color::new(0.125, 0.129, 0.137, 1.0); // #202123
+pub const HOVER: Color = Color::new(0.161, 0.169, 0.180, 1.0); // #292B2E
+pub const ACCENT: Color = Color::new(0.369, 0.416, 0.824, 1.0); // #5E6AD2
+pub const ACCENT_HOVER: Color = Color::new(0.443, 0.439, 1.0, 1.0); // #7170FF
+pub const ACCENT2: Color = Color::new(0.443, 0.439, 1.0, 1.0);
+pub const TEXT: Color = Color::new(0.969, 0.973, 0.973, 1.0); // #F7F8F8
+pub const MUTED: Color = Color::new(0.541, 0.561, 0.596, 1.0); // #8A8F98
+pub const FAINT: Color = Color::new(0.392, 0.408, 0.443, 1.0); // #646871
+pub const BORDER: Color = Color::new(1.0, 1.0, 1.0, 0.07); // hairline
+pub const GREEN: Color = Color::new(0.290, 0.871, 0.502, 1.0);
+pub const GOLD: Color = Color::new(0.984, 0.749, 0.141, 1.0); // Sowas coin
 
 pub fn lerp_color(a: Color, b: Color, t: f32) -> Color {
     Color::new(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t)
@@ -162,15 +166,13 @@ pub fn rounded_lines(x: f32, y: f32, w: f32, h: f32, r: f32, color: Color) {
 }
 
 pub fn panel(x: f32, y: f32, w: f32, h: f32) {
-    rounded(x, y + 6.0, w, h, 16.0, Color::new(0.0, 0.0, 0.0, 0.35));
-    rounded(x, y, w, h, 16.0, PANEL);
-    rounded_lines(x, y, w, h, 16.0, BORDER);
+    rounded(x, y, w, h, 12.0, PANEL);
+    rounded_lines(x, y, w, h, 12.0, BORDER);
 }
 
 pub fn card(x: f32, y: f32, w: f32, h: f32) {
-    rounded(x, y + 4.0, w, h, 14.0, Color::new(0.0, 0.0, 0.0, 0.30));
-    rounded(x, y, w, h, 14.0, CARD);
-    rounded_lines(x, y, w, h, 14.0, BORDER);
+    rounded(x, y, w, h, 10.0, CARD);
+    rounded_lines(x, y, w, h, 10.0, BORDER);
 }
 
 pub fn hovered(x: f32, y: f32, w: f32, h: f32) -> bool {
@@ -192,8 +194,7 @@ pub fn button(x: f32, y: f32, w: f32, h: f32, label: &str, accent: bool) -> bool
     if pt > 0.0 {
         bg = lerp_color(bg, INK, 0.16 * pt);
     }
-    let r = (bh / 2.0).min(14.0);
-    rounded(bx, by + 3.0, bw, bh, r, Color::new(0.0, 0.0, 0.0, 0.32 + 0.13 * ht));
+    let r = (bh / 2.0).min(8.0);
     rounded(bx, by, bw, bh, r, bg);
     if !accent {
         rounded_lines(bx, by, bw, bh, r, BORDER);
@@ -251,7 +252,7 @@ pub fn nav_item(x: f32, y: f32, w: f32, label: &str, active: bool) -> bool {
     let h = 44.0;
     let hov = hovered(x, y, w, h);
     if active {
-        rounded(x, y, w, h, 12.0, Color::new(0.486, 0.361, 1.0, 0.22));
+        rounded(x, y, w, h, 12.0, Color::new(0.369, 0.416, 0.824, 0.18));
         rounded(x, y + 10.0, 4.0, h - 20.0, 2.0, ACCENT);
     } else if hov {
         rounded(x, y, w, h, 12.0, Color::new(1.0, 1.0, 1.0, 0.05));
@@ -354,10 +355,10 @@ pub fn progress(x: f32, y: f32, w: f32, frac: f32) {
 }
 
 pub fn text_field(x: f32, y: f32, w: f32, h: f32, value: &str, hint: &str, focused: bool) -> bool {
-    rounded(x, y, w, h, 12.0, Color::new(0.055, 0.063, 0.094, 1.0));
-    rounded_lines(x, y, w, h, 12.0, if focused { ACCENT } else { Color::new(1.0, 1.0, 1.0, 0.12) });
+    rounded(x, y, w, h, 8.0, SIDEBAR);
+    rounded_lines(x, y, w, h, 8.0, if focused { ACCENT } else { BORDER });
     if focused {
-        rounded_lines(x - 2.0, y - 2.0, w + 4.0, h + 4.0, 14.0, Color::new(0.486, 0.361, 1.0, 0.45));
+        rounded_lines(x - 2.0, y - 2.0, w + 4.0, h + 4.0, 10.0, Color::new(0.443, 0.439, 1.0, 0.55));
     }
     let mut shown = value.to_string();
     while shown.len() > 1 && text_width(&shown, 20.0) > w - 28.0 {
@@ -477,23 +478,24 @@ pub const PLAY_GREEN: Color = Color::new(0.0, 0.478, 0.302, 1.0); // white text 
 pub const PLAY_GREEN_HOVER: Color = Color::new(0.0, 0.557, 0.357, 1.0);
 pub const DANGER: Color = Color::new(0.780, 0.161, 0.161, 1.0);
 
-/// Original Sowa logo: an isometric rounded cube (violet faces, teal top
-/// light) with a bold white S. Not a tilted square, not anyone else's mark.
+/// Original Sowa mark, Linear-grade: indigo rounded square, geometric
+/// white "S" built from three bars + two stems. Reads at 16px, no
+/// gradients, no borrowed shapes.
 pub fn logo(x: f32, y: f32, size: f32) {
     let s = size;
-    rounded(x, y + s * 0.06, s, s, s * 0.26, Color::new(0.0, 0.0, 0.0, 0.35));
-    rounded(x, y, s, s, s * 0.26, Color::new(0.486, 0.361, 1.0, 1.0));
-    // top face light (parallelogram across the top)
-    let (tx, ty) = (x + s * 0.16, y + s * 0.14);
-    draw_triangle(vec2(tx, ty + s * 0.18), vec2(tx + s * 0.34, ty), vec2(tx + s * 0.68, ty + s * 0.18), Color::new(0.176, 0.831, 0.749, 0.85));
-    draw_triangle(vec2(tx, ty + s * 0.18), vec2(tx + s * 0.68, ty + s * 0.18), vec2(tx + s * 0.34, ty + s * 0.34), Color::new(0.176, 0.831, 0.749, 0.55));
-    // right face shade
-    draw_triangle(vec2(x + s * 0.62, y + s * 0.30), vec2(x + s * 0.90, y + s * 0.18), vec2(x + s * 0.90, y + s * 0.86), Color::new(0.20, 0.12, 0.55, 0.45));
-    draw_triangle(vec2(x + s * 0.62, y + s * 0.30), vec2(x + s * 0.90, y + s * 0.86), vec2(x + s * 0.62, y + s * 0.92), Color::new(0.20, 0.12, 0.55, 0.45));
-    let fs = s * 0.62;
-    let tw = text_width("S", fs);
-    draw_t("S", x + (s - tw) / 2.0, y + s * 0.78, fs, TEXT);
-    rounded_lines(x, y, s, s, s * 0.26, Color::new(1.0, 1.0, 1.0, 0.18));
+    rounded(x, y, s, s, s * 0.24, ACCENT);
+    rounded_lines(x, y, s, s, s * 0.24, Color::new(1.0, 1.0, 1.0, 0.14));
+    // geometric S: top bar, upper stem, mid bar, lower stem, bottom bar
+    let (lx, rx) = (x + s * 0.28, x + s * 0.72);
+    let t = s * 0.13;
+    let bar = |bx: f32, by: f32, bw: f32, bh: f32| {
+        rounded(bx, by, bw, bh, t * 0.45, TEXT);
+    };
+    bar(lx, y + s * 0.24, rx - lx, t); // top
+    bar(lx, y + s * 0.24, t, s * 0.26); // upper-left stem
+    bar(lx, y + s * 0.435, rx - lx, t); // middle
+    bar(rx - t, y + s * 0.50, t, s * 0.26); // lower-right stem
+    bar(lx, y + s * 0.63, rx - lx, t); // bottom
 }
 
 /// Window/taskbar icon pixels (16/32/64) matching `logo`.
@@ -501,29 +503,23 @@ pub fn window_icon() -> macroquad::miniquad::conf::Icon {
     fn px<const N: usize>() -> [u8; N] {
         let n = (N as f32).sqrt() as usize / 2;
         let mut out = [0u8; N];
-        let s_map = ["01110", "10001", "10000", "01110", "00001", "10001", "01110"];
         for y in 0..n {
             for x in 0..n {
                 let (fx, fy) = (x as f32 / n as f32, y as f32 / n as f32);
-                let r = 0.26f32;
+                let r = 0.24f32;
                 let dx = (fx - 0.5).abs() - (0.5 - r);
                 let dy = (fy - 0.5).abs() - (0.5 - r);
                 if dx > 0.0 && dy > 0.0 && dx * dx + dy * dy > r * r {
                     continue;
                 }
-                let mut c = [124u8, 92, 255, 255];
-                if fy < 0.30 && fx > 0.16 && fx < 0.84 {
-                    c = [45, 212, 191, 255];
-                }
-                if fx > 0.68 {
-                    c = [92, 64, 210, 255];
-                }
-                let gx = ((fx - 0.30) / 0.08) as i32;
-                let gy = ((fy - 0.28) / 0.075) as i32;
-                if (0..5).contains(&gx) && (0..7).contains(&gy)
-                    && s_map[gy as usize].as_bytes()[gx as usize] == b'1'
-                {
-                    c = [255, 255, 255, 255];
+                let mut c = [94u8, 106, 210, 255];
+                let in_s = ((0.24..0.37).contains(&fy) && (0.28..0.72).contains(&fx))
+                    || ((0.435..0.565).contains(&fy) && (0.28..0.72).contains(&fx))
+                    || ((0.63..0.76).contains(&fy) && (0.28..0.72).contains(&fx))
+                    || ((0.24..0.50).contains(&fy) && (0.28..0.41).contains(&fx))
+                    || ((0.50..0.76).contains(&fy) && (0.59..0.72).contains(&fx));
+                if in_s {
+                    c = [247, 248, 248, 255];
                 }
                 let i = (y * n + x) * 4;
                 out[i..i + 4].copy_from_slice(&c);
@@ -628,8 +624,7 @@ pub fn button_icon_color(x: f32, y: f32, w: f32, h: f32, kind: IconKind, label: 
     let hover_c = if bg_override == Some(PLAY_GREEN) { PLAY_GREEN_HOVER } else if accent { ACCENT_HOVER } else { HOVER };
     let mut bg = lerp_color(base, hover_c, ht);
     if pt > 0.0 { bg = lerp_color(bg, INK, 0.16 * pt); }
-    let r = (bh / 2.0).min(14.0);
-    rounded(bx, by + 3.0, bw, bh, r, Color::new(0.0, 0.0, 0.0, 0.32 + 0.13 * ht));
+    let r = (bh / 2.0).min(8.0);
     rounded(bx, by, bw, bh, r, bg);
     if !accent && bg_override.is_none() { rounded_lines(bx, by, bw, bh, r, BORDER); }
     let mut size = if h >= 48.0 { 22.0 } else if h >= 40.0 { 20.0 } else { 17.0 };
@@ -654,7 +649,7 @@ pub fn nav_item_icon(x: f32, y: f32, w: f32, kind: IconKind, label: &str, active
     let h = 46.0;
     let hov = hovered(x, y, w, h);
     if active {
-        rounded(x, y, w, h, 12.0, Color::new(0.486, 0.361, 1.0, 0.22));
+        rounded(x, y, w, h, 12.0, Color::new(0.369, 0.416, 0.824, 0.18));
         rounded(x, y + 10.0, 4.0, h - 20.0, 2.0, ACCENT);
     } else if hov {
         rounded(x, y, w, h, 12.0, Color::new(1.0, 1.0, 1.0, 0.05));
@@ -850,20 +845,19 @@ pub fn place_thumb(x: f32, y: f32, w: f32, h: f32, place: &crate::model::Place) 
     }
 }
 
-// ---------- light theme (player app, matches reference Home) ----------
-pub const L_BG: Color = Color::new(0.973, 0.976, 0.980, 1.0);
-pub const L_CARD: Color = Color::new(1.0, 1.0, 1.0, 1.0);
-pub const L_TEXT: Color = Color::new(0.098, 0.106, 0.118, 1.0);
-pub const L_MUTED: Color = Color::new(0.353, 0.376, 0.408, 1.0); // >= 6:1 on white
-pub const L_BORDER: Color = Color::new(0.871, 0.886, 0.902, 1.0);
-pub const L_HOVER: Color = Color::new(0.918, 0.929, 0.941, 1.0);
-pub const L_FIELD: Color = Color::new(0.933, 0.941, 0.949, 1.0);
-pub const L_TEAL: Color = Color::new(0.059, 0.463, 0.431, 1.0);
+// ---------- player theme (Linear dark; L_* names kept from v0.5) ----------
+pub const L_BG: Color = BG;
+pub const L_CARD: Color = SIDEBAR;
+pub const L_TEXT: Color = TEXT;
+pub const L_MUTED: Color = MUTED;
+pub const L_BORDER: Color = Color::new(1.0, 1.0, 1.0, 0.07);
+pub const L_HOVER: Color = Color::new(1.0, 1.0, 1.0, 0.06);
+pub const L_FIELD: Color = PANEL;
+pub const L_TEAL: Color = ACCENT_HOVER;
 
 pub fn panel_light(x: f32, y: f32, w: f32, h: f32) {
-    rounded(x, y + 4.0, w, h, 16.0, Color::new(0.0, 0.0, 0.0, 0.08));
-    rounded(x, y, w, h, 16.0, L_CARD);
-    rounded_lines(x, y, w, h, 16.0, L_BORDER);
+    rounded(x, y, w, h, 12.0, PANEL);
+    rounded_lines(x, y, w, h, 12.0, BORDER);
 }
 
 pub fn button_light(x: f32, y: f32, w: f32, h: f32, label: &str, accent: bool) -> bool {
@@ -880,12 +874,11 @@ pub fn button_light_icon(x: f32, y: f32, w: f32, h: f32, kind: Option<IconKind>,
     let (base, hover_c, fg) = if accent {
         (ACCENT, ACCENT_HOVER, TEXT)
     } else {
-        (L_CARD, L_HOVER, L_TEXT)
+        (PANEL2, HOVER, L_TEXT)
     };
     let mut bg = lerp_color(base, hover_c, ht);
     if pt > 0.0 { bg = lerp_color(bg, INK, 0.10 * pt); }
-    let r = (bh / 2.0).min(14.0);
-    rounded(bx, by + 2.0, bw, bh, r, Color::new(0.0, 0.0, 0.0, 0.10 + 0.06 * ht));
+    let r = (bh / 2.0).min(8.0);
     rounded(bx, by, bw, bh, r, bg);
     if !accent { rounded_lines(bx, by, bw, bh, r, L_BORDER); }
     let mut size = if h >= 48.0 { 21.0 } else if h >= 40.0 { 19.0 } else { 16.0 };
@@ -912,11 +905,11 @@ pub fn text_field_light_plain(x: f32, y: f32, w: f32, h: f32, value: &str, hint:
 }
 
 fn text_field_light_icon(x: f32, y: f32, w: f32, h: f32, value: &str, hint: &str, focused: bool, kind: Option<IconKind>) -> bool {
-    let r = (h / 2.0).min(22.0);
+    let r = if kind.is_some() { (h / 2.0).min(22.0) } else { 8.0 };
     rounded(x, y, w, h, r, L_FIELD);
     rounded_lines(x, y, w, h, r, if focused { ACCENT } else { L_BORDER });
     if focused {
-        rounded_lines(x - 2.0, y - 2.0, w + 4.0, h + 4.0, r + 2.0, Color::new(0.486, 0.361, 1.0, 0.40));
+        rounded_lines(x - 2.0, y - 2.0, w + 4.0, h + 4.0, r + 2.0, Color::new(0.443, 0.439, 1.0, 0.50));
     }
     let pad = if kind.is_some() { 44.0 } else { 16.0 };
     if let Some(k) = kind {
@@ -980,7 +973,7 @@ mod tests {
     fn b64_round_trip() {
         assert_eq!(b64_decode("aGVsbG8="), b"hello");
         assert_eq!(b64_decode("U293YQ=="), b"Sowa");
-        let font = b64_decode(include_str!("../assets/LiberationSans-Regular.ttf.b64"));
+        let font = b64_decode(include_str!("../assets/Inter-Regular.ttf.b64"));
         assert_eq!(&font[0..4], &[0, 1, 0, 0]); // TTF magic
     }
 
@@ -992,5 +985,147 @@ mod tests {
         assert!(ease_out(0.25) > 0.45, "{}", ease_out(0.25));
         assert!(ease_out(0.5) > ease_out(0.25));
         assert!(ease_out(0.75) > ease_out(0.5));
+    }
+}
+
+// ---------- Linear details: keycaps, command palette, Sowas coin ----------
+
+/// Keyboard hint chip, e.g. keycap(x, y, "Ctrl K") -> width used.
+pub fn keycap(x: f32, y: f32, label: &str) -> f32 {
+    let tw = text_width(label, 12.0);
+    let w = tw + 14.0;
+    rounded(x, y, w, 20.0, 5.0, PANEL2);
+    rounded_lines(x, y, w, 20.0, 5.0, BORDER);
+    draw_rectangle(x + 3.0, y + 18.0, w - 6.0, 1.0, Color::new(1.0, 1.0, 1.0, 0.10));
+    draw_t(label, x + 7.0, y + 14.5, 12.0, MUTED);
+    w
+}
+
+/// Sowas coin: gold disc, inner ring, S notch. Returns nothing.
+pub fn coin_icon(cx: f32, cy: f32, r: f32) {
+    draw_circle(cx, cy, r, GOLD);
+    draw_circle_lines(cx, cy, r * 0.72, (r * 0.14).max(1.2), Color::new(0.72, 0.49, 0.05, 1.0));
+    let fs = r * 1.15;
+    let tw = text_width("S", fs);
+    draw_t("S", cx - tw / 2.0, cy + fs * 0.36, fs, Color::new(0.45, 0.30, 0.02, 1.0));
+}
+
+/// Balance pill for the top bar. Click -> true (open wallet/shop).
+pub fn balance_pill(x: f32, y: f32, balance: i64) -> bool {
+    let label = format!("{balance}");
+    let w = 44.0 + text_width(&label, 16.0);
+    let hov = hovered(x, y, w, 36.0);
+    rounded(x, y, w, 36.0, 8.0, if hov { HOVER } else { PANEL2 });
+    rounded_lines(x, y, w, 36.0, 8.0, BORDER);
+    coin_icon(x + 20.0, y + 18.0, 11.0);
+    draw_t(&label, x + 38.0, y + 24.0, 16.0, TEXT);
+    click_in(x, y, w, 36.0)
+}
+
+pub fn balance_pill_width(balance: i64) -> f32 {
+    44.0 + text_width(&format!("{balance}"), 16.0)
+}
+
+/// Ctrl+K command palette state (shared by player + Studios).
+#[derive(Default)]
+pub struct Palette {
+    pub open: bool,
+    pub query: String,
+    pub sel: usize,
+}
+
+impl Palette {
+    /// Toggle on Ctrl+K. Returns true if it consumed the key.
+    pub fn handle_toggle(&mut self) -> bool {
+        let ctrl = is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl);
+        if ctrl && is_key_pressed(KeyCode::K) {
+            self.open = !self.open;
+            self.query.clear();
+            self.sel = 0;
+            return true;
+        }
+        false
+    }
+
+    /// Draw overlay; items = (label, hint). Returns chosen index on
+    /// Enter/click, None otherwise. Esc closes. Instant (Linear: no
+    /// entrance animation on keyboard-driven UI).
+    pub fn draw(&mut self, items: &[(&str, &str)]) -> Option<usize> {
+        if !self.open {
+            return None;
+        }
+        if is_key_pressed(KeyCode::Escape) {
+            self.open = false;
+            return None;
+        }
+        edit_text(&mut self.query, 40);
+        let q = self.query.to_lowercase();
+        let filtered: Vec<usize> = items
+            .iter()
+            .enumerate()
+            .filter(|(_, (label, _))| q.is_empty() || label.to_lowercase().contains(&q))
+            .map(|(i, _)| i)
+            .collect();
+        if self.sel >= filtered.len() {
+            self.sel = filtered.len().saturating_sub(1);
+        }
+        if is_key_pressed(KeyCode::Down) && !filtered.is_empty() {
+            self.sel = (self.sel + 1) % filtered.len();
+        }
+        if is_key_pressed(KeyCode::Up) && !filtered.is_empty() {
+            self.sel = (self.sel + filtered.len() - 1) % filtered.len();
+        }
+        let (sw, sh) = (screen_width(), screen_height());
+        draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.0, 0.0, 0.0, 0.55));
+        let w = 560.0f32.min(sw - 48.0);
+        let x = (sw - w) / 2.0;
+        let rows = filtered.len().min(12);
+        let h = 58.0 + rows as f32 * 40.0 + 14.0;
+        let y = (sh * 0.16).min(sh - h - 24.0);
+        rounded(x, y + 12.0, w, h, 12.0, Color::new(0.0, 0.0, 0.0, 0.5));
+        rounded(x, y, w, h, 12.0, PANEL);
+        rounded_lines(x, y, w, h, 12.0, Color::new(1.0, 1.0, 1.0, 0.10));
+        icon(IconKind::Search, x + 28.0, y + 29.0, 19.0, MUTED);
+        if self.query.is_empty() {
+            draw_t("Type a command or search...", x + 48.0, y + 36.0, 17.0, FAINT);
+        } else {
+            draw_t(&self.query.clone(), x + 48.0, y + 36.0, 17.0, TEXT);
+        }
+        keycap(x + w - 76.0, y + 19.0, "esc");
+        draw_rectangle(x, y + 58.0, w, 1.0, BORDER);
+        let mut chosen = None;
+        if filtered.is_empty() {
+            draw_t("No results", x + 20.0, y + 92.0, 16.0, MUTED);
+        }
+        for (row, &idx) in filtered.iter().take(12).enumerate() {
+            let ry = y + 66.0 + row as f32 * 40.0;
+            let active = row == self.sel;
+            if active {
+                rounded(x + 8.0, ry, w - 16.0, 36.0, 8.0, Color::new(0.369, 0.416, 0.824, 0.18));
+            } else if hovered(x + 8.0, ry, w - 16.0, 36.0) {
+                rounded(x + 8.0, ry, w - 16.0, 36.0, 8.0, L_HOVER);
+                self.sel = row;
+            }
+            draw_t(items[idx].0, x + 20.0, ry + 24.0, 16.0, if active { TEXT } else { MUTED });
+            let hint = items[idx].1;
+            if !hint.is_empty() {
+                let hw = text_width(hint, 13.0);
+                draw_t(hint, x + w - 20.0 - hw, ry + 23.0, 13.0, FAINT);
+            }
+            if click_in(x + 8.0, ry, w - 16.0, 36.0) {
+                chosen = Some(idx);
+            }
+        }
+        if is_key_pressed(KeyCode::Enter) && !filtered.is_empty() {
+            chosen = Some(filtered[self.sel]);
+        }
+        if chosen.is_some() {
+            self.open = false;
+        }
+        // click outside closes
+        if is_mouse_button_pressed(MouseButton::Left) && !hovered(x, y, w, h) {
+            self.open = false;
+        }
+        chosen
     }
 }
