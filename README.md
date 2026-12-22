@@ -95,6 +95,16 @@ Sowa now has real accounts (Supabase backend):
 - Avatar customization syncs to your account profile.
 - Fixed: black console window on launch (GUI subsystem, helper commands
   run hidden/silent) and missing-glyph boxes in UI text.
+- **Installer-first**: a downloaded exe opens only a setup window
+  (Install Sowa + progress), installs both apps + shortcuts, then
+  launches the installed Sowa. No install button inside the app.
+- **Modern UI**: dark theme, rounded cards, sidebar nav, search,
+  generated game thumbnails, friends row, profile chip; Studios gets
+  the same design system (ribbon, Explorer, Properties, status bar).
+- **Roblox-style movement/camera**: right-mouse drag orbits with cursor
+  capture, wheel zooms to first-person, smooth accel/decel + turning,
+  coyote time + jump buffering, speed-synced walk swing, landing
+  squash, Shift to sprint.
   `Sowa.exe --server <place> [port]` allocates a console and logs to
   `Documents\Sowa\server.log`.
 
@@ -162,3 +172,6 @@ Lua scripting is the next milestone.
   TCP 7777 or a tunnel. No central game-server hosting yet.
 - No scripting yet — game logic comes from the special block types.
 - Windows-first; the code also builds on Linux/macOS.
+
+UI font: Liberation Sans (SIL Open Font License), embedded.
+QA: `Sowa --screenshot <state> <path.png>` / `SowaStudios --screenshot <state> <path.png>` renders one state and exits (used for screenshot QA).

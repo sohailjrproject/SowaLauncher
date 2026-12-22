@@ -31,6 +31,12 @@ pub struct PlayerState {
     /// Live enemy positions (per block index, None for non-enemies).
     pub enemies: Vec<Option<[f32; 3]>>,
     pub teleport_cooldown: f32,
+    /// Coyote time: brief grace to jump after leaving a ledge.
+    pub coyote: f32,
+    /// Buffered jump press (pressed slightly before landing).
+    pub jump_buffer: f32,
+    /// Landing squash timer (rendering).
+    pub land_squash: f32,
     /// Sign/NPC text currently shown to the player.
     pub message: Option<String>,
 }
@@ -61,6 +67,9 @@ impl PlayerState {
                 })
                 .collect(),
             teleport_cooldown: 0.0,
+            coyote: 0.0,
+            jump_buffer: 0.0,
+            land_squash: 0.0,
             message: None,
         }
     }
@@ -172,22 +181,51 @@ pub fn step_player(
     } else {
         1.0
     };
-    p.vel[0] = wish[0] * mult;
-    p.vel[2] = wish[1] * mult;
+    // Smooth acceleration/deceleration (Roblox-like): snappy on ground,
+    // floatier air control, no instant velocity snaps.
+    let accel = if p.on_ground { 14.0 } else { 4.5 };
+    let k = 1.0 - (-accel * dt).exp();
+    p.vel[0] += (wish[0] * mult - p.vel[0]) * k;
+    p.vel[2] += (wish[1] * mult - p.vel[2]) * k;
     p.vel[1] += GRAVITY * dt;
     if p.vel[1] < -45.0 {
         p.vel[1] = -45.0;
     }
-    if jump && p.on_ground {
+    // Coyote time + jump buffering for forgiving jumps.
+    if p.on_ground {
+        p.coyote = 0.12;
+    } else {
+        p.coyote = (p.coyote - dt).max(0.0);
+    }
+    if jump {
+        p.jump_buffer = 0.12;
+    } else {
+        p.jump_buffer = (p.jump_buffer - dt).max(0.0);
+    }
+    if p.jump_buffer > 0.0 && (p.on_ground || p.coyote > 0.0) {
         p.vel[1] = JUMP_VEL;
         p.on_ground = false;
+        p.coyote = 0.0;
+        p.jump_buffer = 0.0;
         ev.jumped = true;
     }
+    p.land_squash = (p.land_squash - dt * 5.0).max(0.0);
+    let hspeed = (p.vel[0] * p.vel[0] + p.vel[2] * p.vel[2]).sqrt();
     if wish[0].abs() > 0.1 || wish[1].abs() > 0.1 {
-        p.facing = wish[0].atan2(wish[1]);
-        if p.on_ground {
-            p.walk_phase += dt * 11.0;
+        // Smoothly turn toward move direction (shortest arc).
+        let target = wish[0].atan2(wish[1]);
+        let mut diff = target - p.facing;
+        while diff > std::f32::consts::PI {
+            diff -= std::f32::consts::TAU;
         }
+        while diff < -std::f32::consts::PI {
+            diff += std::f32::consts::TAU;
+        }
+        p.facing += diff * (1.0 - (-12.0 * dt).exp());
+    }
+    if p.on_ground && hspeed > 0.4 {
+        // Walk swing synced to actual speed.
+        p.walk_phase += dt * (4.0 + hspeed * 1.15);
     }
 
     // Axis-separated movement + collision.
@@ -254,6 +292,10 @@ pub fn step_player(
                 break;
             }
         }
+    }
+
+    if !was_ground && p.on_ground && !ev.jumped {
+        p.land_squash = 1.0;
     }
 
     // Triggers.
@@ -412,6 +454,26 @@ mod tests {
         assert!(p.pos[1] > start + 1.0, "jump should rise, {} -> {}", start, p.pos[1]);
         run(&mut p, &place, [0.0, 0.0], false, 1.0);
         assert!(p.on_ground);
+    }
+
+    #[test]
+    fn acceleration_and_deceleration_are_smooth() {
+        let place = flat_place();
+        let mut p = PlayerState::new(&place);
+        run(&mut p, &place, [0.0, 0.0], false, 0.5);
+        // One frame of input must not snap to full speed.
+        run(&mut p, &place, [8.0, 0.0], false, 1.0 / 60.0);
+        assert!(p.vel[0] > 0.5 && p.vel[0] < 4.0, "vel {}", p.vel[0]);
+        // Sustained input reaches near wish speed; facing turns toward +x.
+        run(&mut p, &place, [8.0, 0.0], false, 1.0);
+        assert!(p.vel[0] > 7.5, "vel {}", p.vel[0]);
+        let target = 8.0f32.atan2(0.0);
+        assert!((p.facing - target).abs() < 0.2, "yaw {} target {}", p.facing, target);
+        // Releasing input decelerates smoothly, not instantly.
+        run(&mut p, &place, [0.0, 0.0], false, 1.0 / 60.0);
+        assert!(p.vel[0] > 4.0, "vel {}", p.vel[0]);
+        run(&mut p, &place, [0.0, 0.0], false, 1.0);
+        assert!(p.vel[0].abs() < 0.1, "vel {}", p.vel[0]);
     }
 
     #[test]

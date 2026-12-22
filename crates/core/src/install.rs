@@ -144,6 +144,28 @@ pub fn install_self(self_name: &str, sibling_name: &str) -> Result<PathBuf, Stri
     }
 }
 
+/// (Re)create Desktop + Start Menu shortcuts for installed apps.
+pub fn ensure_shortcuts() {
+    #[cfg(windows)]
+    {
+        let dir = install_dir();
+        let profile = std::env::var("USERPROFILE").unwrap_or_default();
+        let appdata = std::env::var("APPDATA").unwrap_or_default();
+        for (exe, label) in [("Sowa.exe", "Sowa"), ("SowaStudios.exe", "Sowa Studios")] {
+            let target = dir.join(exe);
+            if target.exists() {
+                make_shortcut(&target, &PathBuf::from(&profile).join("Desktop").join(format!("{label}.lnk")));
+                make_shortcut(
+                    &target,
+                    &PathBuf::from(&appdata)
+                        .join(r"Microsoft\Windows\Start Menu\Programs")
+                        .join(format!("{label}.lnk")),
+                );
+            }
+        }
+    }
+}
+
 pub fn launch(path: &std::path::Path) {
     let mut cmd = std::process::Command::new(path);
     quiet(&mut cmd);

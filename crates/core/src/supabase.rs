@@ -1,5 +1,5 @@
 //! Sowa accounts backend (Supabase): auth, profiles, friends, presence,
-//! online games, server browser. All calls are blocking HTTP — always run
+//! online games, server browser. All calls are blocking HTTP - always run
 //! them on background threads, never on the UI thread.
 //!
 //! The publishable key is public by design (Row Level Security guards the
@@ -98,9 +98,7 @@ fn call(
             let text = resp.into_string().unwrap_or_default();
             Ok((status, serde_json::from_str(&text).unwrap_or(Value::Null)))
         }
-        Err(e) => Err(format!(
-            "Can't reach Sowa servers — check your internet. ({e})"
-        )),
+        Err(_) => Err("Can't reach Sowa servers - check your internet and try again.".into()),
     }
 }
 
@@ -114,15 +112,15 @@ pub fn error_message(status: u16, v: &Value) -> String {
         .unwrap_or("");
     let low = raw.to_lowercase();
     if low.contains("already registered") || low.contains("already exists") {
-        "That username is taken — try another.".into()
+        "That username is taken - try another.".into()
     } else if low.contains("invalid login") || low.contains("invalid credentials") {
         "Wrong username or password.".into()
     } else if low.contains("password") && (low.contains("least") || low.contains("short")) {
-        "Password too short — use at least 6 characters.".into()
+        "Password too short - use at least 6 characters.".into()
     } else if status == 409 {
         "Already friends or request pending.".into()
     } else if status == 401 || status == 403 {
-        "Session expired — log in again.".into()
+        "Session expired - log in again.".into()
     } else if raw.is_empty() {
         format!("Server error ({status}). Try again.")
     } else {
@@ -146,7 +144,7 @@ fn session_from(v: &Value, username: &str) -> Result<Session, String> {
         }),
         // Signup succeeded but no session => Confirm email is still ON.
         _ => Err(
-            "Account created but no session returned — the owner must turn OFF \
+            "Account created but no session returned - the owner must turn OFF \
              \"Confirm email\" in Supabase (Authentication → Sign In/Providers → Email)."
                 .into(),
         ),
@@ -159,7 +157,7 @@ pub fn signup(username: &str, password: &str) -> Result<Session, String> {
         return Err("Username must be 3-20 letters, numbers or _.".into());
     }
     if password.len() < 6 {
-        return Err("Password too short — use at least 6 characters.".into());
+        return Err("Password too short - use at least 6 characters.".into());
     }
     let (status, v) = call(
         "POST",

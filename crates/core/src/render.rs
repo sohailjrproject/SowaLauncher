@@ -494,8 +494,9 @@ pub fn draw_avatar_custom(p: &PlayerState, av: &Avatar) {
         let mid = (hip + foot) / 2.0;
         shaded_box(mid, vec3(0.42, 0.9, 0.42), pants);
     }
-    // Torso
-    shaded_box(feet + vec3(0.0, 1.32, 0.0), vec3(0.95, 0.95, 0.5), shirt);
+    // Torso (landing squash)
+    let squash = 1.0 - 0.16 * p.land_squash;
+    shaded_box(feet + vec3(0.0, 1.32 * squash, 0.0), vec3(0.95 / squash.sqrt(), 0.95 * squash, 0.5), shirt);
     // Arms
     for (side, s) in [(-1.0f32, -swing), (1.0f32, swing)] {
         let shoulder = feet + right * (0.68 * side) + vec3(0.0, 1.72, 0.0);
@@ -504,7 +505,7 @@ pub fn draw_avatar_custom(p: &PlayerState, av: &Avatar) {
         shaded_box(mid, vec3(0.38, 0.9, 0.38), skin);
     }
     // Head + smile (eyes on front face)
-    let head = feet + vec3(0.0, 2.18, 0.0);
+    let head = feet + vec3(0.0, 2.18 * (1.0 - 0.10 * p.land_squash), 0.0);
     shaded_box(head, vec3(0.78, 0.72, 0.72), skin);
     for side in [-1.0f32, 1.0] {
         let eye = head + fwd * 0.37 + right * (0.17 * side) + vec3(0.0, 0.08, 0.0);

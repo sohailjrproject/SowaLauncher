@@ -234,20 +234,43 @@ fn in_rect(mx: f32, my: f32, x: f32, y: f32, w: f32, h: f32) -> bool {
 
 #[macroquad::main(window_conf)]
 async fn main() {
+    ui::init();
     if install::wants_uninstall() {
         install::uninstall();
         return;
     }
+    let shot_args: Vec<String> = std::env::args().collect();
+    let shot: Option<(String, String)> = shot_args
+        .iter()
+        .position(|a| a == "--screenshot")
+        .and_then(|i| Some((shot_args.get(i + 1)?.clone(), shot_args.get(i + 2)?.clone())));
+    let mut shot_frames = 0u32;
     let mut ed = Editor::new();
+    if let Some((state, _)) = &shot {
+        ed.session = Some(Session {
+            access_token: "qa".into(),
+            refresh_token: "qa".into(),
+            user_id: "qa".into(),
+            username: "Sohail".into(),
+        });
+        match state.as_str() {
+            "publish" => ed.show_publish = true,
+            "login" => { ed.session = None; ed.show_login = true; }
+            "load" => ed.show_load = true,
+            _ => {}
+        }
+    }
     ed.sounds = Some(Sounds::load().await);
     ed.update_rx = Some(update::check_in_background());
-    if let Some(stored) = supabase::load_session() {
+    if shot.is_none() {
+        if let Some(stored) = supabase::load_session() {
         ed.login_user = stored.username.clone();
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let _ = tx.send(supabase::refresh(&stored));
         });
         ed.auth_rx = Some(rx);
+        }
     }
     loop {
         let dt = get_frame_time().min(0.05);
@@ -530,9 +553,12 @@ async fn main() {
         set_default_camera();
 
         // ---------- top ribbon ----------
-        draw_rectangle(0.0, 0.0, sw, 100.0, ui::PANEL);
-        ui::label(16.0, 34.0, "SOWA STUDIOS", 26.0, ui::TEXT);
-        ui::label(205.0, 34.0, &ed.place.name, 20.0, ui::ACCENT2);
+        draw_rectangle(0.0, 0.0, sw, 100.0, ui::SIDEBAR);
+        draw_rectangle(0.0, 100.0, sw, 1.0, ui::BORDER);
+        ui::rounded(16.0, 12.0, 36.0, 36.0, 10.0, ui::ACCENT);
+        ui::centered(34.0, 38.0, "S", 24.0, ui::TEXT);
+        ui::label(62.0, 38.0, "Sowa Studios", 25.0, ui::TEXT);
+        ui::label(225.0, 38.0, &ed.place.name, 20.0, ui::ACCENT2);
         match &ed.session {
             Some(sess) => {
                 if ui::button(sw - 420.0, sh - 42.0, 220.0, 34.0, &format!("Account: {}", sess.username), false) {
@@ -655,9 +681,15 @@ async fn main() {
         ui::label(24.0, 132.0, "OBJECTS", 19.0, ui::MUTED);
         for (i, kind) in Kind::ALL.iter().enumerate() {
             let x = 18.0 + (i % 2) as f32 * 94.0;
-            let y = 140.0 + (i / 2) as f32 * 34.0;
+            let y = 138.0 + (i / 2) as f32 * 32.0;
             let active = ed.tool == Tool::Place && ed.kind == *kind;
-            if ui::button(x, y, 90.0, 30.0, kind.label(), active) {
+            let short = match kind.label() {
+                "Moving Platform" => "Moving",
+                "Mega Bounce" => "Mega",
+                "Checkpoint" => "Checkpt",
+                other => other,
+            };
+            if ui::button_left(x, y, 90.0, 29.0, short, active, 23.0) {
                 ed.kind = *kind;
                 ed.color = kind.default_color();
                 ed.tool = Tool::Place;
@@ -665,12 +697,12 @@ async fn main() {
             let c = kind.default_color();
             draw_rectangle(x + 5.0, y + 8.0, 13.0, 13.0, Color::from_rgba(c[0], c[1], c[2], 255));
         }
-        let cy = 140.0 + 9.0 * 34.0 + 8.0;
+        let cy = 138.0 + ((Kind::ALL.len() + 1) / 2) as f32 * 32.0 + 16.0;
         ui::label(24.0, cy, "COLOR", 18.0, ui::MUTED);
         for (i, c) in PALETTE.iter().enumerate() {
             let x = 24.0 + (i % 6) as f32 * 30.0;
             let y = cy + 8.0 + (i / 6) as f32 * 30.0;
-            draw_rectangle(x, y, 26.0, 26.0, Color::from_rgba(c[0], c[1], c[2], 255));
+            ui::rounded(x, y, 26.0, 26.0, 7.0, Color::from_rgba(c[0], c[1], c[2], 255));
             if ed.color == *c {
                 draw_rectangle_lines(x - 2.0, y - 2.0, 30.0, 30.0, 3.0, WHITE);
             }
@@ -683,7 +715,7 @@ async fn main() {
             }
         }
         // Lighting
-        let ly = cy + 78.0;
+        let ly = cy + 82.0;
         ui::label(24.0, ly, "LIGHTING", 18.0, ui::MUTED);
         let skies: [(&str, [u8; 3], f32); 4] = [
             ("Day", [135, 206, 250], 0.5),
@@ -693,19 +725,19 @@ async fn main() {
         ];
         for (i, (name, sky, tod)) in skies.iter().enumerate() {
             let x = 18.0 + (i % 2) as f32 * 94.0;
-            let y = ly + 8.0 + (i / 2) as f32 * 36.0;
+            let y = ly + 6.0 + (i / 2) as f32 * 34.0;
             if ui::button(x, y, 90.0, 32.0, name, ed.place.sky == *sky) {
                 ed.place.sky = *sky;
                 ed.place.time_of_day = *tod;
             }
         }
-        if ui::button(18.0, ly + 84.0, 90.0, 32.0, "Time -", false) {
+        if ui::button(18.0, ly + 76.0, 58.0, 32.0, "Time -", false) {
             ed.place.time_of_day = (ed.place.time_of_day - 0.08).clamp(0.0, 1.0);
         }
-        if ui::button(112.0, ly + 84.0, 90.0, 32.0, "Time +", false) {
+        if ui::button(80.0, ly + 76.0, 58.0, 32.0, "Time +", false) {
             ed.place.time_of_day = (ed.place.time_of_day + 0.08).clamp(0.0, 1.0);
         }
-        if ui::button(18.0, ly + 122.0, 184.0, 32.0, if ed.place.fog { "Fog: ON" } else { "Fog: off" }, ed.place.fog) {
+        if ui::button(142.0, ly + 76.0, 60.0, 32.0, if ed.place.fog { "Fog ON" } else { "Fog" }, ed.place.fog) {
             ed.place.fog = !ed.place.fog;
         }
 
@@ -721,12 +753,12 @@ async fn main() {
         let mut explorer_click: Option<usize> = None;
         for (i, b) in ed.place.blocks.iter().enumerate() {
             let y = 140.0 + i as f32 * 26.0 - ed.explorer_scroll;
-            if y < 138.0 || y > 326.0 {
+            if y < 138.0 || y > 306.0 {
                 continue;
             }
             let name = if b.name.is_empty() { b.kind.label() } else { &b.name };
             let label = format!("{}  ({})", name, b.kind.label());
-            if ui::button(rx + 10.0, y, 278.0, 24.0, &label, ed.selected == Some(i)) {
+            if ui::button_left(rx + 10.0, y, 278.0, 24.0, &label, ed.selected == Some(i), 28.0) {
                 explorer_click = Some(i);
             }
             let c = b.color;
@@ -849,15 +881,9 @@ async fn main() {
         }
 
         // ---------- status bar ----------
-        draw_rectangle(0.0, sh - 40.0, sw, 40.0, ui::PANEL);
+        draw_rectangle(0.0, sh - 40.0, sw, 40.0, ui::SIDEBAR);
+        draw_rectangle(0.0, sh - 41.0, sw, 1.0, ui::BORDER);
         ui::label(14.0, sh - 14.0, &ed.status, 18.0, ui::TEXT);
-        ui::label(
-            sw - 760.0,
-            sh - 14.0,
-            "Right-drag orbit | WASD/QE pan | Ctrl+D duplicate | Ctrl+C/V copy/paste | Ctrl+Z/Y undo/redo",
-            17.0,
-            ui::MUTED,
-        );
 
         // ---------- publish dialog ----------
         if ed.show_publish {
@@ -971,7 +997,13 @@ async fn main() {
             } else {
                 "Log in"
             };
-            if ui::button(cx - 210.0, cy + 66.0, 420.0, 52.0, main_label, true) && !busy {
+            if busy {
+                ui::spinner(cx + 176.0, cy + 92.0, 11.0);
+            }
+            if (ui::button(cx - 210.0, cy + 66.0, 420.0, 52.0, main_label, true)
+                || is_key_pressed(KeyCode::Enter))
+                && !busy
+            {
                 let (u, pw, su) = (ed.login_user.clone(), ed.login_pass.clone(), ed.signup_mode);
                 ed.status = if su { "Creating account...".into() } else { "Logging in...".into() };
                 let (tx, rx) = std::sync::mpsc::channel();
@@ -1036,6 +1068,13 @@ async fn main() {
             }
         }
 
+        if let Some((_, path)) = &shot {
+            shot_frames += 1;
+            if shot_frames >= 25 {
+                get_screen_data().export_png(path);
+                std::process::exit(0);
+            }
+        }
         next_frame().await;
     }
 }
