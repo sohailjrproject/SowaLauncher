@@ -76,6 +76,28 @@ Download them from the repo's Releases page and run — no installer, no admin.
 > anyway** in SmartScreen. Only a paid code-signing certificate or lots of
 > downloads removes that warning completely.
 
+## What's new in v0.4 - Supabase accounts
+
+Sowa now has real accounts (Supabase backend):
+
+- **Sign up / log in** with username + password in Sowa (required to
+  play/host/friends, like Roblox). Session is remembered in
+  `Documents\Sowa\session.json`; Log out is on the home screen.
+  Sowa Studios shares the same login (bottom-right Account button).
+- **Friends by username**: send/accept/decline friend requests, see
+  who's online or in a game, green **Join** button drops you into their
+  server. Invite-code friends still work as a fallback.
+- **Publish online** from Studios: your game appears in everyone's
+  Sowa > **Online Games** (with play counts). Local-only publish remains.
+- **Server browser**: hosting registers your server; Sowa > **Servers**
+  lists live servers to join. Game servers still run on the host's PC
+  (LAN/port-forward TCP 7777 for internet joins).
+- Avatar customization syncs to your account profile.
+- Fixed: black console window on launch (GUI subsystem, helper commands
+  run hidden/silent) and missing-glyph boxes in UI text.
+  `Sowa.exe --server <place> [port]` allocates a console and logs to
+  `Documents\Sowa\server.log`.
+
 ## What's new in v0.3 — multiplayer + real Studios editor
 
 **Sowa is multiplayer-only, like Roblox.** There is no single-player mode:
@@ -130,14 +152,13 @@ Lua scripting is the next milestone.
 ## Roadmap
 
 - **Lua scripting** in Studios (script blocks, like Luau but ours)
-- **Central backend**: accounts, friend requests, public server browser,
-  catalog — needs always-on hosting (free-tier cloud box is the plan)
-- **Online publishing**: publish to a server so anyone can find and play your game
+- **Catalog/currency** and moderation on top of the account backend
 - More block types, mobile controls
 
-## Honest limits (v0.3)
+## Honest limits (v0.4)
 
-- Publishing is local to your PC for now (shared folder), not online yet.
-- Multiplayer is host-your-own-server (LAN/port-forward), no central servers yet.
+- Accounts/friends/games/server list are online (Supabase), but game
+  servers still run on the host's PC: internet joins need port-forward
+  TCP 7777 or a tunnel. No central game-server hosting yet.
 - No scripting yet — game logic comes from the special block types.
 - Windows-first; the code also builds on Linux/macOS.

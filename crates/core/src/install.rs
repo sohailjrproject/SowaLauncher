@@ -4,6 +4,21 @@
 //! No separate installer exe / workflow change needed.
 
 use std::path::PathBuf;
+use std::process::Stdio;
+
+/// Run a helper command with no console window and no output
+/// (reg.exe / powershell otherwise flash a black prompt and print
+/// "The operation completed successfully.").
+#[cfg_attr(not(windows), allow(dead_code))]
+fn quiet(cmd: &mut std::process::Command) {
+    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+}
+
 
 pub fn install_dir() -> PathBuf {
     if let Ok(local) = std::env::var("LOCALAPPDATA") {
@@ -43,15 +58,16 @@ fn make_shortcut(target: &std::path::Path, link: &std::path::Path) {
         target.display(),
         target.parent().map(|p| p.display().to_string()).unwrap_or_default()
     );
-    let _ = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-Command", &script])
-        .status();
+    let mut cmd = std::process::Command::new("powershell");
+    cmd.args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &script]);
+    quiet(&mut cmd);
+    let _ = cmd.status();
 }
 
 #[cfg(windows)]
 fn reg_add(name: &str, value: &str) {
-    let _ = std::process::Command::new("reg")
-        .args([
+    let mut cmd = std::process::Command::new("reg");
+    cmd.args([
             "add",
             r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Sowa",
             "/v",
@@ -61,8 +77,9 @@ fn reg_add(name: &str, value: &str) {
             "/d",
             value,
             "/f",
-        ])
-        .status();
+        ]);
+    quiet(&mut cmd);
+    let _ = cmd.status();
 }
 
 /// Install this exe (and the sibling app if it sits next to it).
@@ -128,7 +145,9 @@ pub fn install_self(self_name: &str, sibling_name: &str) -> Result<PathBuf, Stri
 }
 
 pub fn launch(path: &std::path::Path) {
-    let _ = std::process::Command::new(path).spawn();
+    let mut cmd = std::process::Command::new(path);
+    quiet(&mut cmd);
+    let _ = cmd.spawn();
 }
 
 /// Remove shortcuts, registry entry and the install folder (via batch,
@@ -150,13 +169,14 @@ pub fn uninstall() {
                     .join(format!("{label}.lnk")),
             );
         }
-        let _ = std::process::Command::new("reg")
-            .args([
+        let mut cmd = std::process::Command::new("reg");
+        cmd.args([
                 "delete",
                 r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Sowa",
                 "/f",
-            ])
-            .status();
+            ]);
+        quiet(&mut cmd);
+        let _ = cmd.status();
         let dir = install_dir();
         let bat = std::env::temp_dir().join("sowa-uninstall.bat");
         let script = format!(
@@ -164,9 +184,10 @@ pub fn uninstall() {
             dir.display()
         );
         if std::fs::write(&bat, script).is_ok() {
-            let _ = std::process::Command::new("cmd")
-                .args(["/C", "start", "/min", "", bat.to_str().unwrap_or("")])
-                .spawn();
+            let mut cmd = std::process::Command::new("cmd");
+            cmd.args(["/C", "start", "/min", "", bat.to_str().unwrap_or("")]);
+            quiet(&mut cmd);
+            let _ = cmd.spawn();
         }
     }
 }

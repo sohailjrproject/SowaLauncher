@@ -11,7 +11,22 @@
 
 use crate::model::sowa_dir;
 use serde::{Deserialize, Serialize};
+use std::process::Stdio;
 use std::sync::mpsc::{channel, Receiver};
+
+/// Run a helper command with no console window and no output
+/// (reg.exe / powershell otherwise flash a black prompt and print
+/// "The operation completed successfully.").
+#[cfg_attr(not(windows), allow(dead_code))]
+fn quiet(cmd: &mut std::process::Command) {
+    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+}
+
 
 pub const REPO: &str = "sohailjrproject/SowaLauncher";
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -182,10 +197,10 @@ pub fn apply_update(new_exe: &std::path::Path) -> Result<(), String> {
             current.display()
         );
         std::fs::write(&bat, script).map_err(|e| e.to_string())?;
-        std::process::Command::new("cmd")
-            .args(["/C", "start", "/min", "", bat.to_str().unwrap_or("")])
-            .spawn()
-            .map_err(|e| e.to_string())?;
+        let mut cmd = std::process::Command::new("cmd");
+        cmd.args(["/C", "start", "/min", "", bat.to_str().unwrap_or("")]);
+        quiet(&mut cmd);
+        cmd.spawn().map_err(|e| e.to_string())?;
         Ok(())
     }
     #[cfg(not(windows))]

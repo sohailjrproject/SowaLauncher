@@ -557,7 +557,7 @@ mod tests {
             Client::connect(&addr, "Alice", Avatar::default()).unwrap();
         let back = Place::from_json(&place_json).unwrap();
         assert_eq!(back.name, "Sky Hop Demo");
-        let (mut b, _, players) = Client::connect(&addr, "Bob", Avatar::default()).unwrap();
+        let (b, _, players) = Client::connect(&addr, "Bob", Avatar::default()).unwrap();
         assert!(players.iter().any(|p| p.username == "Alice"));
         a.send(&Msg::State {
             pos: [5.0, 3.0, 5.0],

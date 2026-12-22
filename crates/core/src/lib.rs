@@ -10,6 +10,7 @@ pub mod physics;
 pub mod places;
 pub mod render;
 pub mod sound;
+pub mod supabase;
 pub mod update;
 pub mod ui;
 

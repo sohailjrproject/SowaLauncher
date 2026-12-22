@@ -224,7 +224,7 @@ pub fn template_castle() -> Place {
 
 pub fn template_race() -> Place {
     let mut p = Place::new("Race Track");
-    p.description = "Speed pads, jumps and a spinner — race to the flag!".into();
+    p.description = "Speed pads, jumps and a spinner - race to the flag!".into();
     p.blocks.push(b(Kind::Normal, [0.0, -0.5, 0.0], [24.0, 1.0, 90.0], [70, 72, 82]));
     p.blocks.push(b(Kind::Spawn, [0.0, 0.25, 38.0], [4.0, 0.5, 4.0], [45, 212, 191]));
     for i in 0..5 {

@@ -1,4 +1,6 @@
-//! Sowa Studios — the editor. Build places, playtest them, publish them
+#![windows_subsystem = "windows"]
+
+//! Sowa Studios - the editor. Build places, playtest them, publish them
 //! to the Sowa player app.
 
 use macroquad::prelude::*;
@@ -11,6 +13,7 @@ use sowa_core::render::{draw_avatar_custom, draw_dynamic, draw_grid, draw_place,
 use sowa_core::update::{self, ReleaseInfo};
 use std::sync::mpsc::Receiver;
 use sowa_core::sound::Sounds;
+use sowa_core::supabase::{self, Session};
 use sowa_core::ui;
 use std::path::PathBuf;
 
@@ -36,6 +39,8 @@ enum Tool {
 #[derive(Clone, Copy, PartialEq)]
 enum Focus {
     None,
+    LoginUser,
+    LoginPass,
     Name,
     Desc,
     Author,
@@ -86,6 +91,13 @@ struct Editor {
     focus: Focus,
     sounds: Option<Sounds>,
     avatar: Avatar,
+    session: Option<Session>,
+    auth_rx: Option<Receiver<Result<Session, String>>>,
+    publish_rx: Option<Receiver<Result<String, String>>>,
+    show_login: bool,
+    login_user: String,
+    login_pass: String,
+    signup_mode: bool,
     // playtest
     player: Option<PlayerState>,
     play_time: f32,
@@ -114,13 +126,20 @@ impl Editor {
             explorer_scroll: 0.0,
             update_rx: None,
             update_info: None,
-            status: "Welcome to Sowa Studios! This is the demo place — edit it, playtest it, publish it.".into(),
+            status: "Welcome to Sowa Studios! This is the demo place - edit it, playtest it, publish it.".into(),
             mode: Mode::Edit,
             show_publish: false,
             show_load: false,
             focus: Focus::None,
             sounds: None,
             avatar: load_avatar(),
+            session: None,
+            auth_rx: None,
+            publish_rx: None,
+            show_login: false,
+            login_user: String::new(),
+            login_pass: String::new(),
+            signup_mode: false,
             player: None,
             play_time: 0.0,
             won: false,
@@ -222,6 +241,14 @@ async fn main() {
     let mut ed = Editor::new();
     ed.sounds = Some(Sounds::load().await);
     ed.update_rx = Some(update::check_in_background());
+    if let Some(stored) = supabase::load_session() {
+        ed.login_user = stored.username.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(supabase::refresh(&stored));
+        });
+        ed.auth_rx = Some(rx);
+    }
     loop {
         let dt = get_frame_time().min(0.05);
         if let Some(rx) = &ed.update_rx {
@@ -233,6 +260,42 @@ async fn main() {
                     } else if update::stored_tag().is_none() {
                         update::store_tag(&rel.tag);
                     }
+                }
+            }
+        }
+        if let Some(rx) = &ed.auth_rx {
+            if let Ok(result) = rx.try_recv() {
+                ed.auth_rx = None;
+                match result {
+                    Ok(sess) => {
+                        ed.status = format!("Logged in as {}. Publish online is ready!", sess.username);
+                        if ed.place.author.is_empty() {
+                            ed.place.author = sess.username.clone();
+                        }
+                        ed.session = Some(sess);
+                        ed.show_login = false;
+                        ed.login_pass.clear();
+                    }
+                    Err(e) => {
+                        supabase::clear_session();
+                        ed.status = e;
+                    }
+                }
+            }
+        }
+        if let Some(rx) = &ed.publish_rx {
+            if let Ok(result) = rx.try_recv() {
+                ed.publish_rx = None;
+                match result {
+                    Ok(_) => {
+                        ed.status = format!(
+                            "Published '{}' ONLINE! It now shows in Sowa > Online Games for everyone.",
+                            ed.place.name
+                        );
+                        ed.show_publish = false;
+                        ed.focus = Focus::None;
+                    }
+                    Err(e) => ed.status = format!("Online publish failed: {e}"),
                 }
             }
         }
@@ -317,7 +380,7 @@ async fn main() {
             if ed.tool == Tool::Rotate && is_key_pressed(KeyCode::R) {
                 if let Some(i) = ed.selected {
                     ed.place.blocks[i].rotation = (ed.place.blocks[i].rotation + 45.0) % 360.0;
-                    ed.status = format!("Rotation {}°", ed.place.blocks[i].rotation);
+                    ed.status = format!("Rotation {} deg", ed.place.blocks[i].rotation);
                 }
             }
             if let Some(i) = ed.selected {
@@ -409,7 +472,7 @@ async fn main() {
                     if let Some(i) = ed.selected {
                         ed.color = ed.place.blocks[i].color;
                         ed.status = format!(
-                            "Selected {} — arrows move it, right panel edits it.",
+                            "Selected {} - arrows move it, right panel edits it.",
                             ed.place.blocks[i].kind.label()
                         );
                     }
@@ -470,8 +533,26 @@ async fn main() {
         draw_rectangle(0.0, 0.0, sw, 100.0, ui::PANEL);
         ui::label(16.0, 34.0, "SOWA STUDIOS", 26.0, ui::TEXT);
         ui::label(205.0, 34.0, &ed.place.name, 20.0, ui::ACCENT2);
+        match &ed.session {
+            Some(sess) => {
+                if ui::button(sw - 420.0, sh - 42.0, 220.0, 34.0, &format!("Account: {}", sess.username), false) {
+                    ed.status = "Logged in - Publish goes online for everyone.".into();
+                }
+                if ui::button(sw - 190.0, sh - 42.0, 90.0, 34.0, "Log out", false) {
+                    if let Some(sess) = ed.session.take() {
+                        std::thread::spawn(move || supabase::logout(&sess));
+                    }
+                    ed.status = "Logged out.".into();
+                }
+            }
+            None => {
+                if ui::button(sw - 330.0, sh - 42.0, 230.0, 34.0, "Log in to publish online", true) {
+                    ed.show_login = true;
+                }
+            }
+        }
         if let Some(rel) = &ed.update_info {
-            if ui::button(420.0, 8.0, 240.0, 36.0, &format!("Update {} — now", rel.tag), true) {
+            if ui::button(420.0, 8.0, 240.0, 36.0, &format!("Update {} - now", rel.tag), true) {
                 if let Some(url) = rel.asset_url("SowaStudios.exe").map(|s| s.to_string()) {
                     let tag = rel.tag.clone();
                     std::thread::spawn(move || {
@@ -487,7 +568,7 @@ async fn main() {
             }
         }
         let mut bx = sw - 760.0;
-        if ui::button(bx, 8.0, 104.0, 38.0, "▶ Playtest", true) {
+        if ui::button(bx, 8.0, 104.0, 38.0, "Playtest", true) {
             ed.player = Some(PlayerState::new(&ed.place));
             ed.play_time = 0.0;
             ed.won = false;
@@ -566,7 +647,7 @@ async fn main() {
                 }
             }
         } else {
-            ui::label(1010.0, 79.0, "Installed ✓", 18.0, ui::ACCENT2);
+            ui::label(1010.0, 79.0, "Installed", 18.0, ui::ACCENT2);
         }
 
         // ---------- left panel: objects / color / lighting ----------
@@ -709,14 +790,14 @@ async fn main() {
                 }
                 // Toggles row
                 let collide = ed.place.blocks[i].collide;
-                if ui::button(rx + 14.0, 600.0, 86.0, 32.0, if collide { "Collide ✓" } else { "No collide" }, collide) {
+                if ui::button(rx + 14.0, 600.0, 86.0, 32.0, if collide { "Collide: ON" } else { "No collide" }, collide) {
                     ed.place.blocks[i].collide = !collide;
                 }
                 let anchored = ed.place.blocks[i].anchored;
                 if ui::button(rx + 104.0, 600.0, 86.0, 32.0, if anchored { "Anchored" } else { "Loose" }, anchored) {
                     ed.place.blocks[i].anchored = !anchored;
                 }
-                if ui::button(rx + 194.0, 600.0, 90.0, 32.0, &format!("Rot {}°", ed.place.blocks[i].rotation as i32), false) {
+                if ui::button(rx + 194.0, 600.0, 90.0, 32.0, &format!("Rot {} deg", ed.place.blocks[i].rotation as i32), false) {
                     ed.place.blocks[i].rotation = (ed.place.blocks[i].rotation + 45.0) % 360.0;
                 }
                 // Transparency + moving platform controls share a row
@@ -773,7 +854,7 @@ async fn main() {
         ui::label(
             sw - 760.0,
             sh - 14.0,
-            "Right-drag orbit • WASD/QE pan • Ctrl+D duplicate • Ctrl+C/V copy/paste • Ctrl+Z/Y undo/redo",
+            "Right-drag orbit | WASD/QE pan | Ctrl+D duplicate | Ctrl+C/V copy/paste | Ctrl+Z/Y undo/redo",
             17.0,
             ui::MUTED,
         );
@@ -788,7 +869,7 @@ async fn main() {
             ui::centered(
                 cx,
                 cy - 150.0,
-                "It will appear in the Sowa player app.",
+                "Online = everyone sees it in Sowa > Online Games.",
                 19.0,
                 ui::MUTED,
             );
@@ -810,14 +891,38 @@ async fn main() {
                 Focus::Author => ui::edit_text(&mut ed.place.author, 32),
                 _ => {}
             }
-            if ui::button(cx - 260.0, cy + 140.0, 250.0, 56.0, "PUBLISH", true) {
+            if ui::button(cx - 260.0, cy + 128.0, 520.0, 54.0, "PUBLISH ONLINE (everyone can play)", true) {
+                if ed.place.name.trim().is_empty() {
+                    ed.status = "Give your game a name first!".into();
+                } else if ed.session.is_none() {
+                    ed.show_publish = false;
+                    ed.show_login = true;
+                    ed.status = "Log in first to publish online.".into();
+                } else if ed.publish_rx.is_none() {
+                    // also save a local copy
+                    let _ = publish(&ed.place);
+                    let sess = ed.session.clone().unwrap();
+                    let (name, desc, json) = (
+                        ed.place.name.clone(),
+                        ed.place.description.clone(),
+                        ed.place.to_json(),
+                    );
+                    ed.status = "Publishing online...".into();
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    std::thread::spawn(move || {
+                        let _ = tx.send(supabase::publish_game_online(&sess, &name, &desc, &json));
+                    });
+                    ed.publish_rx = Some(rx);
+                }
+            }
+            if ui::button(cx - 260.0, cy + 192.0, 250.0, 44.0, "Publish local only", false) {
                 if ed.place.name.trim().is_empty() {
                     ed.status = "Give your game a name first!".into();
                 } else {
                     match publish(&ed.place) {
                         Ok(path) => {
                             ed.status = format!(
-                                "Published '{}'! Open Sowa and hit Refresh. ({})",
+                                "Published '{}' locally! Open Sowa > My Games. ({})",
                                 ed.place.name,
                                 path.display()
                             );
@@ -828,10 +933,69 @@ async fn main() {
                     }
                 }
             }
-            if ui::button(cx + 10.0, cy + 140.0, 250.0, 56.0, "Cancel", false)
+            if ui::button(cx + 10.0, cy + 192.0, 250.0, 44.0, "Cancel", false)
                 || is_key_pressed(KeyCode::Escape)
             {
                 ed.show_publish = false;
+                ed.focus = Focus::None;
+            }
+        }
+
+        // ---------- login dialog ----------
+        if ed.show_login {
+            draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.0, 0.0, 0.0, 0.55));
+            let cx = sw / 2.0;
+            let cy = sh / 2.0;
+            ui::panel(cx - 260.0, cy - 220.0, 520.0, 440.0);
+            ui::centered(cx, cy - 165.0, "Sowa account", 36.0, ui::TEXT);
+            ui::centered(cx, cy - 132.0, "Same account as the Sowa player app.", 18.0, ui::MUTED);
+            ui::label(cx - 210.0, cy - 92.0, "Username", 19.0, ui::MUTED);
+            if ui::text_field(cx - 210.0, cy - 82.0, 420.0, 46.0, &ed.login_user.clone(), "Username", ed.focus == Focus::LoginUser) {
+                ed.focus = Focus::LoginUser;
+            }
+            ui::label(cx - 210.0, cy - 8.0, "Password", 19.0, ui::MUTED);
+            let masked = "*".repeat(ed.login_pass.chars().count());
+            if ui::text_field(cx - 210.0, cy + 2.0, 420.0, 46.0, &masked, "Password", ed.focus == Focus::LoginPass) {
+                ed.focus = Focus::LoginPass;
+            }
+            match ed.focus {
+                Focus::LoginUser => ui::edit_text(&mut ed.login_user, 20),
+                Focus::LoginPass => ui::edit_text(&mut ed.login_pass, 64),
+                _ => {}
+            }
+            let busy = ed.auth_rx.is_some();
+            let main_label = if busy {
+                "Please wait..."
+            } else if ed.signup_mode {
+                "Sign up"
+            } else {
+                "Log in"
+            };
+            if ui::button(cx - 210.0, cy + 66.0, 420.0, 52.0, main_label, true) && !busy {
+                let (u, pw, su) = (ed.login_user.clone(), ed.login_pass.clone(), ed.signup_mode);
+                ed.status = if su { "Creating account...".into() } else { "Logging in...".into() };
+                let (tx, rx) = std::sync::mpsc::channel();
+                std::thread::spawn(move || {
+                    let _ = tx.send(if su {
+                        supabase::signup(&u, &pw)
+                    } else {
+                        supabase::login(&u, &pw)
+                    });
+                });
+                ed.auth_rx = Some(rx);
+            }
+            let switch_label = if ed.signup_mode {
+                "Already have an account? Log in"
+            } else {
+                "New to Sowa? Sign up"
+            };
+            if ui::button(cx - 210.0, cy + 128.0, 420.0, 40.0, switch_label, false) {
+                ed.signup_mode = !ed.signup_mode;
+            }
+            if ui::button(cx - 110.0, cy + 178.0, 220.0, 40.0, "Cancel", false)
+                || is_key_pressed(KeyCode::Escape)
+            {
+                ed.show_login = false;
                 ed.focus = Focus::None;
             }
         }
@@ -980,7 +1144,7 @@ fn playtest_frame(ed: &mut Editor, dt: f32) {
     ui::label(
         16.0,
         sh - 16.0,
-        "WASD move  •  SPACE jump  •  hold RIGHT MOUSE to orbit  •  ESC back to Studio",
+        "WASD move  |  SPACE jump  |  hold RIGHT MOUSE to orbit  |  ESC back to Studio",
         18.0,
         Color::new(0.1, 0.12, 0.2, 0.85),
     );
