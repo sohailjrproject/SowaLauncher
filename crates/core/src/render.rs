@@ -367,7 +367,11 @@ impl OrbitCam {
             position: self.eye(),
             target: self.target,
             up: vec3(0.0, 1.0, 0.0),
-            fovy: 60.0,
+            // macroquad fovy is RADIANS (60.0 rad = fisheye disaster).
+            fovy: 62.0f32.to_radians(),
+            aspect: Some(screen_width() / screen_height().max(1.0)),
+            z_near: 0.1,
+            z_far: 400.0,
             ..Default::default()
         }
     }
@@ -378,7 +382,7 @@ impl OrbitCam {
         let right = fwd.cross(vec3(0.0, 1.0, 0.0)).normalize();
         let up = right.cross(fwd);
         let aspect = screen_width() / screen_height();
-        let tan = (60.0f32.to_radians() / 2.0).tan();
+        let tan = (62.0f32.to_radians() / 2.0).tan();
         let nx = (mx / screen_width()) * 2.0 - 1.0;
         let ny = 1.0 - (my / screen_height()) * 2.0;
         let dir = (fwd + right * (nx * aspect * tan) + up * (ny * tan)).normalize();

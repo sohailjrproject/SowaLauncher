@@ -69,6 +69,13 @@ instead of Bevy (much heavier). Places are JSON (`.sowaplace`), shared through t
 and publishes them to a GitHub Release (`Sowa.exe` + `SowaStudios.exe`).
 Download them from the repo's Releases page and run — no installer, no admin.
 
+> **Windows SmartScreen / Edge warning?** The exes carry version metadata
+> (Sowa / Sowa Studios by sohailjrproject) and an icon, but they are not
+> code-signed, so Edge may say "isn't commonly downloaded" and SmartScreen
+> may warn on first run. Click **Keep** in Edge, then **More info → Run
+> anyway** in SmartScreen. Only a paid code-signing certificate or lots of
+> downloads removes that warning completely.
+
 ## What's new in v0.2
 
 - **Sound**: jump, coin, bounce, checkpoint, speed pad, death, win and click

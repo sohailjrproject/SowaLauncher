@@ -13,8 +13,8 @@ use sowa_core::ui;
 fn window_conf() -> Conf {
     Conf {
         window_title: "Sowa".to_owned(),
-        window_width: 1280,
-        window_height: 760,
+        window_width: 1152,
+        window_height: 648,
         ..Default::default()
     }
 }
