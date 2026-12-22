@@ -204,7 +204,36 @@ pub fn button(x: f32, y: f32, w: f32, h: f32, label: &str, accent: bool) -> bool
     }
     let tw = text_width(label, size);
     draw_t(label, x + (w - tw) / 2.0, y + h / 2.0 + size * 0.36, size, TEXT);
-    hov && is_mouse_button_released(MouseButton::Left)
+    click_in(x, y, w, h)
+}
+
+/// A click only counts if the press STARTED inside the rect and the
+/// release also lands inside. (Release-only clicks meant dragging in the
+/// Studio viewport and letting go over Delete/Clear fired those buttons -
+/// the "clicking deletes things" bug.)
+pub fn click_in(x: f32, y: f32, w: f32, h: f32) -> bool {
+    track_press();
+    if !is_mouse_button_released(MouseButton::Left) {
+        return false;
+    }
+    let (mx, my) = mouse_position();
+    let inside = |px: f32, py: f32| px >= x && px <= x + w && py >= y && py <= y + h;
+    inside(mx, my) && press_origin().map(|(px, py)| inside(px, py)).unwrap_or(false)
+}
+
+thread_local! {
+    static PRESS: RefCell<Option<(f32, f32)>> = const { RefCell::new(None) };
+}
+
+fn track_press() {
+    if is_mouse_button_pressed(MouseButton::Left) {
+        PRESS.with(|p| *p.borrow_mut() = Some(mouse_position()));
+    }
+}
+
+pub fn press_origin() -> Option<(f32, f32)> {
+    track_press();
+    PRESS.with(|p| *p.borrow())
 }
 
 /// Button with left-aligned label (for rows with a color chip).
@@ -228,7 +257,7 @@ pub fn nav_item(x: f32, y: f32, w: f32, label: &str, active: bool) -> bool {
         rounded(x, y, w, h, 12.0, Color::new(1.0, 1.0, 1.0, 0.05));
     }
     draw_t(label, x + 20.0, y + h / 2.0 + 7.0, 20.0, if active { TEXT } else { MUTED });
-    hov && is_mouse_button_released(MouseButton::Left)
+    click_in(x, y, w, h)
 }
 
 pub fn label(x: f32, y: f32, text: &str, size: f32, color: Color) {
@@ -236,7 +265,9 @@ pub fn label(x: f32, y: f32, text: &str, size: f32, color: Color) {
 }
 
 pub fn centered(x_center: f32, y: f32, text: &str, size: f32, color: Color) {
-    let tw = measure_text(text, None, size as u16, 1.0).width;
+    // Measure with the SAME embedded font we draw with (measuring with the
+    // pixel default font made every centered label sit off-center).
+    let tw = text_width(text, size);
     draw_t(text, x_center - tw / 2.0, y, size, color);
 }
 
@@ -341,7 +372,7 @@ pub fn text_field(x: f32, y: f32, w: f32, h: f32, value: &str, hint: &str, focus
         let tw = text_width(&shown, 20.0);
         draw_rectangle(x + 16.0 + tw, y + 9.0, 2.0, h - 18.0, ACCENT2);
     }
-    hovered(x, y, w, h) && is_mouse_button_released(MouseButton::Left)
+    click_in(x, y, w, h)
 }
 
 pub fn edit_text(value: &mut String, max_len: usize) {
@@ -437,6 +468,508 @@ pub fn spinner(cx: f32, cy: f32, r: f32) {
         let a = t * 6.0 - i as f32 * 0.32;
         let alpha = 1.0 - i as f32 / 10.0;
         draw_circle(cx + a.cos() * r, cy + a.sin() * r, 3.2, Color::new(1.0, 1.0, 1.0, alpha * 0.9));
+    }
+}
+
+// ---------- logo, icons, real thumbnails (v0.5) ----------
+
+pub const PLAY_GREEN: Color = Color::new(0.0, 0.478, 0.302, 1.0); // white text >= 4.5:1
+pub const PLAY_GREEN_HOVER: Color = Color::new(0.0, 0.557, 0.357, 1.0);
+pub const DANGER: Color = Color::new(0.780, 0.161, 0.161, 1.0);
+
+/// Original Sowa logo: an isometric rounded cube (violet faces, teal top
+/// light) with a bold white S. Not a tilted square, not anyone else's mark.
+pub fn logo(x: f32, y: f32, size: f32) {
+    let s = size;
+    rounded(x, y + s * 0.06, s, s, s * 0.26, Color::new(0.0, 0.0, 0.0, 0.35));
+    rounded(x, y, s, s, s * 0.26, Color::new(0.486, 0.361, 1.0, 1.0));
+    // top face light (parallelogram across the top)
+    let (tx, ty) = (x + s * 0.16, y + s * 0.14);
+    draw_triangle(vec2(tx, ty + s * 0.18), vec2(tx + s * 0.34, ty), vec2(tx + s * 0.68, ty + s * 0.18), Color::new(0.176, 0.831, 0.749, 0.85));
+    draw_triangle(vec2(tx, ty + s * 0.18), vec2(tx + s * 0.68, ty + s * 0.18), vec2(tx + s * 0.34, ty + s * 0.34), Color::new(0.176, 0.831, 0.749, 0.55));
+    // right face shade
+    draw_triangle(vec2(x + s * 0.62, y + s * 0.30), vec2(x + s * 0.90, y + s * 0.18), vec2(x + s * 0.90, y + s * 0.86), Color::new(0.20, 0.12, 0.55, 0.45));
+    draw_triangle(vec2(x + s * 0.62, y + s * 0.30), vec2(x + s * 0.90, y + s * 0.86), vec2(x + s * 0.62, y + s * 0.92), Color::new(0.20, 0.12, 0.55, 0.45));
+    let fs = s * 0.62;
+    let tw = text_width("S", fs);
+    draw_t("S", x + (s - tw) / 2.0, y + s * 0.78, fs, TEXT);
+    rounded_lines(x, y, s, s, s * 0.26, Color::new(1.0, 1.0, 1.0, 0.18));
+}
+
+/// Window/taskbar icon pixels (16/32/64) matching `logo`.
+pub fn window_icon() -> macroquad::miniquad::conf::Icon {
+    fn px<const N: usize>() -> [u8; N] {
+        let n = (N as f32).sqrt() as usize / 2;
+        let mut out = [0u8; N];
+        let s_map = ["01110", "10001", "10000", "01110", "00001", "10001", "01110"];
+        for y in 0..n {
+            for x in 0..n {
+                let (fx, fy) = (x as f32 / n as f32, y as f32 / n as f32);
+                let r = 0.26f32;
+                let dx = (fx - 0.5).abs() - (0.5 - r);
+                let dy = (fy - 0.5).abs() - (0.5 - r);
+                if dx > 0.0 && dy > 0.0 && dx * dx + dy * dy > r * r {
+                    continue;
+                }
+                let mut c = [124u8, 92, 255, 255];
+                if fy < 0.30 && fx > 0.16 && fx < 0.84 {
+                    c = [45, 212, 191, 255];
+                }
+                if fx > 0.68 {
+                    c = [92, 64, 210, 255];
+                }
+                let gx = ((fx - 0.30) / 0.08) as i32;
+                let gy = ((fy - 0.28) / 0.075) as i32;
+                if (0..5).contains(&gx) && (0..7).contains(&gy)
+                    && s_map[gy as usize].as_bytes()[gx as usize] == b'1'
+                {
+                    c = [255, 255, 255, 255];
+                }
+                let i = (y * n + x) * 4;
+                out[i..i + 4].copy_from_slice(&c);
+            }
+        }
+        out
+    }
+    macroquad::miniquad::conf::Icon { small: px::<{ 16 * 16 * 4 }>(), medium: px::<{ 32 * 32 * 4 }>(), big: px::<{ 64 * 64 * 4 }>() }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum IconKind {
+    Home, Compass, Grid, Server, Friends, Avatar, Play, Stop, Search, Gear,
+    Plus, Trash, Copy, Undo, Redo, Move, Scale, Rotate, Cursor, Paint, Cube,
+    Flag, Coin, Save, Folder, Close, Check, Chat, Menu, Pause, Star, Clock,
+    Gamepad, Wrench, Layers, Sun, Eye, ChevronRight, ChevronLeft, Upload, Download, Bell, ThumbsUp,
+}
+
+/// One consistent icon set: 24-unit grid, rounded stroke style, drawn as
+/// vector lines/shapes (no emoji, no font glyphs, no copied assets).
+pub fn icon(kind: IconKind, cx: f32, cy: f32, size: f32, color: Color) {
+    let u = size / 24.0;
+    let t = (size * 0.095).max(1.7);
+    let p = |x: f32, y: f32| vec2(cx + (x - 12.0) * u, cy + (y - 12.0) * u);
+    let line = |a: (f32, f32), b: (f32, f32)| {
+        let (a, b) = (p(a.0, a.1), p(b.0, b.1));
+        draw_line(a.x, a.y, b.x, b.y, t, color);
+        draw_circle(a.x, a.y, t / 2.0, color);
+        draw_circle(b.x, b.y, t / 2.0, color);
+    };
+    let ring = |x: f32, y: f32, r: f32| {
+        let c = p(x, y);
+        draw_circle_lines(c.x, c.y, r * u, t, color);
+    };
+    let dot = |x: f32, y: f32, r: f32| {
+        let c = p(x, y);
+        draw_circle(c.x, c.y, r * u, color);
+    };
+    let tri = |a: (f32, f32), b: (f32, f32), c: (f32, f32)| {
+        draw_triangle(p(a.0, a.1), p(b.0, b.1), p(c.0, c.1), color);
+    };
+    match kind {
+        IconKind::Home => { line((4.0, 11.0), (12.0, 4.0)); line((12.0, 4.0), (20.0, 11.0)); line((6.5, 9.5), (6.5, 20.0)); line((17.5, 9.5), (17.5, 20.0)); line((6.5, 20.0), (17.5, 20.0)); line((10.0, 20.0), (10.0, 14.5)); line((14.0, 20.0), (14.0, 14.5)); line((10.0, 14.5), (14.0, 14.5)); }
+        IconKind::Compass => { ring(12.0, 12.0, 8.5); tri((15.5, 8.5), (13.2, 13.2), (8.5, 15.5)); dot(12.0, 12.0, 1.1); }
+        IconKind::Grid => { for (x, y) in [(4.5, 4.5), (13.5, 4.5), (4.5, 13.5), (13.5, 13.5)] { rounded(cx + (x - 12.0) * u, cy + (y - 12.0) * u, 6.0 * u, 6.0 * u, 1.6 * u, color); } }
+        IconKind::Server => { rounded_lines(cx - 8.0 * u, cy - 8.5 * u, 16.0 * u, 7.0 * u, 2.0 * u, color); rounded_lines(cx - 8.0 * u, cy + 1.5 * u, 16.0 * u, 7.0 * u, 2.0 * u, color); dot(7.0, 8.0, 1.3); dot(7.0, 18.0, 1.3); }
+        IconKind::Friends => { ring(9.0, 8.5, 3.4); line((3.5, 20.0), (4.2, 15.5)); line((4.2, 15.5), (9.0, 13.8)); line((9.0, 13.8), (13.8, 15.5)); line((13.8, 15.5), (14.5, 20.0)); ring(17.0, 9.5, 2.6); line((16.5, 14.2), (20.0, 15.8)); line((20.0, 15.8), (20.5, 20.0)); }
+        IconKind::Avatar => { ring(12.0, 8.0, 3.8); line((5.0, 20.5), (6.0, 15.8)); line((6.0, 15.8), (12.0, 14.2)); line((12.0, 14.2), (18.0, 15.8)); line((18.0, 15.8), (19.0, 20.5)); }
+        IconKind::Play => { tri((8.0, 5.0), (8.0, 19.0), (19.5, 12.0)); }
+        IconKind::Stop => { rounded(cx - 6.5 * u, cy - 6.5 * u, 13.0 * u, 13.0 * u, 2.0 * u, color); }
+        IconKind::Search => { ring(10.5, 10.5, 6.0); line((15.0, 15.0), (20.5, 20.5)); }
+        IconKind::Gear => { ring(12.0, 12.0, 3.2); for i in 0..8 { let a = i as f32 * std::f32::consts::FRAC_PI_4; line((12.0 + a.cos() * 5.6, 12.0 + a.sin() * 5.6), (12.0 + a.cos() * 8.6, 12.0 + a.sin() * 8.6)); } }
+        IconKind::Plus => { line((12.0, 5.0), (12.0, 19.0)); line((5.0, 12.0), (19.0, 12.0)); }
+        IconKind::Trash => { line((4.5, 6.5), (19.5, 6.5)); line((9.5, 6.5), (9.5, 4.0)); line((14.5, 6.5), (14.5, 4.0)); line((9.5, 4.0), (14.5, 4.0)); line((6.5, 6.5), (7.5, 20.0)); line((17.5, 6.5), (16.5, 20.0)); line((7.5, 20.0), (16.5, 20.0)); line((10.2, 10.0), (10.5, 16.5)); line((13.8, 10.0), (13.5, 16.5)); }
+        IconKind::Copy => { rounded_lines(cx - 3.0 * u, cy - 8.5 * u, 11.5 * u, 13.0 * u, 2.0 * u, color); line((8.5, 8.5), (5.5, 8.5)); line((5.5, 8.5), (5.5, 18.0)); line((5.5, 18.0), (15.5, 18.0)); }
+        IconKind::Undo => { line((8.5, 5.5), (4.5, 9.5)); line((4.5, 9.5), (8.5, 13.5)); line((4.5, 9.5), (14.0, 9.5)); line((14.0, 9.5), (18.5, 12.5)); line((18.5, 12.5), (18.5, 18.0)); line((18.5, 18.0), (10.0, 18.0)); }
+        IconKind::Redo => { line((15.5, 5.5), (19.5, 9.5)); line((19.5, 9.5), (15.5, 13.5)); line((19.5, 9.5), (10.0, 9.5)); line((10.0, 9.5), (5.5, 12.5)); line((5.5, 12.5), (5.5, 18.0)); line((5.5, 18.0), (14.0, 18.0)); }
+        IconKind::Move => { line((12.0, 3.5), (12.0, 20.5)); line((3.5, 12.0), (20.5, 12.0)); tri((12.0, 2.5), (9.2, 6.0), (14.8, 6.0)); tri((12.0, 21.5), (9.2, 18.0), (14.8, 18.0)); tri((2.5, 12.0), (6.0, 9.2), (6.0, 14.8)); tri((21.5, 12.0), (18.0, 9.2), (18.0, 14.8)); }
+        IconKind::Scale => { line((9.0, 4.5), (4.5, 4.5)); line((4.5, 4.5), (4.5, 9.0)); line((15.0, 19.5), (19.5, 19.5)); line((19.5, 19.5), (19.5, 15.0)); line((4.5, 4.5), (19.5, 19.5)); }
+        IconKind::Rotate => { for i in 0..14 { let a1 = -0.6 + i as f32 * 0.36; let a2 = a1 + 0.36; line((12.0 + a1.cos() * 7.6, 12.0 + a1.sin() * 7.6), (12.0 + a2.cos() * 7.6, 12.0 + a2.sin() * 7.6)); } tri((19.8, 5.2), (15.6, 5.8), (18.4, 9.2)); }
+        IconKind::Cursor => { tri((6.5, 3.5), (6.5, 19.0), (11.0, 14.8)); tri((11.0, 14.8), (18.5, 14.8), (6.5, 3.5)); line((13.0, 15.5), (16.5, 20.5)); }
+        IconKind::Paint => { line((15.5, 4.0), (20.0, 8.5)); line((14.0, 5.5), (8.0, 11.5)); line((16.0, 3.5), (20.5, 8.0)); tri((8.0, 11.5), (5.0, 18.5), (11.5, 15.0)); dot(5.2, 19.8, 1.5); }
+        IconKind::Cube => { line((12.0, 3.5), (20.0, 8.0)); line((20.0, 8.0), (20.0, 16.5)); line((20.0, 16.5), (12.0, 21.0)); line((12.0, 21.0), (4.0, 16.5)); line((4.0, 16.5), (4.0, 8.0)); line((4.0, 8.0), (12.0, 3.5)); line((4.0, 8.0), (12.0, 12.2)); line((20.0, 8.0), (12.0, 12.2)); line((12.0, 12.2), (12.0, 21.0)); }
+        IconKind::Flag => { line((6.0, 21.5), (6.0, 3.5)); tri((6.0, 4.0), (6.0, 12.0), (18.5, 8.0)); }
+        IconKind::Coin => { ring(12.0, 12.0, 8.2); ring(12.0, 12.0, 4.6); }
+        IconKind::Save => { line((5.0, 4.0), (16.0, 4.0)); line((16.0, 4.0), (19.5, 7.5)); line((19.5, 7.5), (19.5, 20.0)); line((19.5, 20.0), (5.0, 20.0)); line((5.0, 20.0), (5.0, 4.0)); rounded(cx - 4.5 * u, cy - 8.0 * u, 9.0 * u, 6.0 * u, 1.0 * u, color); rounded_lines(cx - 5.5 * u, cy + 2.5 * u, 11.0 * u, 6.0 * u, 1.0 * u, color); }
+        IconKind::Folder => { line((3.5, 7.0), (9.5, 7.0)); line((9.5, 7.0), (12.0, 9.5)); line((12.0, 9.5), (20.5, 9.5)); line((20.5, 9.5), (20.5, 18.5)); line((20.5, 18.5), (3.5, 18.5)); line((3.5, 18.5), (3.5, 7.0)); }
+        IconKind::Close => { line((6.0, 6.0), (18.0, 18.0)); line((18.0, 6.0), (6.0, 18.0)); }
+        IconKind::Check => { line((4.5, 12.5), (9.5, 17.5)); line((9.5, 17.5), (19.5, 6.5)); }
+        IconKind::Chat => { rounded_lines(cx - 8.5 * u, cy - 7.5 * u, 17.0 * u, 12.0 * u, 3.5 * u, color); tri((8.0, 16.0), (8.0, 20.5), (13.0, 16.0)); dot(8.5, 10.5, 1.2); dot(12.0, 10.5, 1.2); dot(15.5, 10.5, 1.2); }
+        IconKind::Menu => { line((4.5, 7.0), (19.5, 7.0)); line((4.5, 12.0), (19.5, 12.0)); line((4.5, 17.0), (19.5, 17.0)); }
+        IconKind::Pause => { rounded(cx - 6.0 * u, cy - 7.5 * u, 4.2 * u, 15.0 * u, 1.4 * u, color); rounded(cx + 1.8 * u, cy - 7.5 * u, 4.2 * u, 15.0 * u, 1.4 * u, color); }
+        IconKind::Star => { for i in 0..5 { let a1 = -std::f32::consts::FRAC_PI_2 + i as f32 * 1.2566; let a2 = a1 + 0.6283; let a3 = a1 + 1.2566; line((12.0 + a1.cos() * 8.6, 12.0 + a1.sin() * 8.6), (12.0 + a2.cos() * 3.7, 12.0 + a2.sin() * 3.7)); line((12.0 + a2.cos() * 3.7, 12.0 + a2.sin() * 3.7), (12.0 + a3.cos() * 8.6, 12.0 + a3.sin() * 8.6)); } }
+        IconKind::Clock => { ring(12.0, 12.0, 8.5); line((12.0, 7.0), (12.0, 12.5)); line((12.0, 12.5), (16.0, 14.5)); }
+        IconKind::Gamepad => { rounded_lines(cx - 9.5 * u, cy - 5.5 * u, 19.0 * u, 11.5 * u, 5.5 * u, color); line((7.5, 9.5), (7.5, 14.5)); line((5.0, 12.0), (10.0, 12.0)); dot(15.8, 10.0, 1.25); dot(18.2, 13.2, 1.25); }
+        IconKind::Wrench => { ring(15.5, 8.5, 4.6); line((12.2, 11.8), (4.5, 19.5)); line((6.5, 21.0), (3.5, 18.0)); }
+        IconKind::Layers => { line((12.0, 4.0), (20.5, 8.5)); line((20.5, 8.5), (12.0, 13.0)); line((12.0, 13.0), (3.5, 8.5)); line((3.5, 8.5), (12.0, 4.0)); line((4.5, 13.0), (12.0, 17.0)); line((12.0, 17.0), (19.5, 13.0)); line((4.5, 17.0), (12.0, 21.0)); line((12.0, 21.0), (19.5, 17.0)); }
+        IconKind::Sun => { ring(12.0, 12.0, 4.2); for i in 0..8 { let a = i as f32 * std::f32::consts::FRAC_PI_4; line((12.0 + a.cos() * 6.4, 12.0 + a.sin() * 6.4), (12.0 + a.cos() * 9.0, 12.0 + a.sin() * 9.0)); } }
+        IconKind::Eye => { line((3.0, 12.0), (7.5, 6.5)); line((7.5, 6.5), (16.5, 6.5)); line((16.5, 6.5), (21.0, 12.0)); line((21.0, 12.0), (16.5, 17.5)); line((16.5, 17.5), (7.5, 17.5)); line((7.5, 17.5), (3.0, 12.0)); ring(12.0, 12.0, 3.2); }
+        IconKind::ChevronRight => { line((9.0, 5.0), (16.0, 12.0)); line((16.0, 12.0), (9.0, 19.0)); }
+        IconKind::ChevronLeft => { line((15.0, 5.0), (8.0, 12.0)); line((8.0, 12.0), (15.0, 19.0)); }
+        IconKind::Upload => { line((12.0, 16.5), (12.0, 5.0)); line((6.5, 10.5), (12.0, 5.0)); line((12.0, 5.0), (17.5, 10.5)); line((4.5, 20.0), (19.5, 20.0)); }
+        IconKind::Bell => { line((6.0, 16.5), (6.0, 10.0)); line((6.0, 10.0), (9.0, 5.5)); line((9.0, 5.5), (15.0, 5.5)); line((15.0, 5.5), (18.0, 10.0)); line((18.0, 10.0), (18.0, 16.5)); line((4.5, 16.5), (19.5, 16.5)); line((10.0, 19.5), (14.0, 19.5)); }
+        IconKind::ThumbsUp => { line((7.0, 11.0), (7.0, 20.0)); line((7.0, 20.0), (17.5, 20.0)); line((17.5, 20.0), (19.5, 11.5)); line((19.5, 11.5), (12.5, 11.5)); line((12.5, 11.5), (13.5, 5.0)); line((13.5, 5.0), (10.5, 5.5)); line((10.5, 5.5), (7.0, 11.0)); rounded(cx - 8.5 * u, cy - 1.0 * u, 3.4 * u, 9.0 * u, 1.0 * u, color); }
+        IconKind::Download => { line((12.0, 4.5), (12.0, 15.5)); line((6.5, 10.5), (12.0, 15.5)); line((12.0, 15.5), (17.5, 10.5)); line((4.5, 20.0), (19.5, 20.0)); }
+    }
+}
+
+/// Button with icon + label (icon left of centered label group).
+pub fn button_icon(x: f32, y: f32, w: f32, h: f32, kind: IconKind, label: &str, accent: bool) -> bool {
+    button_icon_color(x, y, w, h, kind, label, accent, None)
+}
+
+pub fn button_icon_color(x: f32, y: f32, w: f32, h: f32, kind: IconKind, label: &str, accent: bool, bg_override: Option<Color>) -> bool {
+    let hov = hovered(x, y, w, h);
+    let down = hov && is_mouse_button_down(MouseButton::Left);
+    let (ht, pt) = control_anim(x, y, w, h, label, hov, down);
+    let scale = if w <= 220.0 { 1.0 - 0.03 * pt } else { 1.0 };
+    let (bw, bh) = (w * scale, h * scale);
+    let (bx, by) = (x + (w - bw) / 2.0, y + (h - bh) / 2.0);
+    let base = bg_override.unwrap_or(if accent { ACCENT } else { PANEL2 });
+    let hover_c = if bg_override == Some(PLAY_GREEN) { PLAY_GREEN_HOVER } else if accent { ACCENT_HOVER } else { HOVER };
+    let mut bg = lerp_color(base, hover_c, ht);
+    if pt > 0.0 { bg = lerp_color(bg, INK, 0.16 * pt); }
+    let r = (bh / 2.0).min(14.0);
+    rounded(bx, by + 3.0, bw, bh, r, Color::new(0.0, 0.0, 0.0, 0.32 + 0.13 * ht));
+    rounded(bx, by, bw, bh, r, bg);
+    if !accent && bg_override.is_none() { rounded_lines(bx, by, bw, bh, r, BORDER); }
+    let mut size = if h >= 48.0 { 22.0 } else if h >= 40.0 { 20.0 } else { 17.0 };
+    let icon_s = (h * 0.52).min(26.0);
+    while size > 12.0 && text_width(label, size) + icon_s + 22.0 > w {
+        size -= 1.0;
+    }
+    let tw = text_width(label, size);
+    let group = icon_s + 8.0 + tw;
+    let gx = x + (w - group) / 2.0;
+    icon(kind, gx + icon_s / 2.0, y + h / 2.0, icon_s, TEXT);
+    draw_t(label, gx + icon_s + 8.0, y + h / 2.0 + size * 0.36, size, TEXT);
+    click_in(x, y, w, h)
+}
+
+/// Big green PLAY button (Roblox-style placement, our own styling).
+pub fn play_button(x: f32, y: f32, w: f32, h: f32, label: &str) -> bool {
+    button_icon_color(x, y, w, h, IconKind::Play, label, true, Some(PLAY_GREEN))
+}
+
+pub fn nav_item_icon(x: f32, y: f32, w: f32, kind: IconKind, label: &str, active: bool) -> bool {
+    let h = 46.0;
+    let hov = hovered(x, y, w, h);
+    if active {
+        rounded(x, y, w, h, 12.0, Color::new(0.486, 0.361, 1.0, 0.22));
+        rounded(x, y + 10.0, 4.0, h - 20.0, 2.0, ACCENT);
+    } else if hov {
+        rounded(x, y, w, h, 12.0, Color::new(1.0, 1.0, 1.0, 0.05));
+    }
+    let c = if active { TEXT } else { MUTED };
+    icon(kind, x + 26.0, y + h / 2.0, 23.0, c);
+    draw_t(label, x + 46.0, y + h / 2.0 + 7.0, 20.0, c);
+    click_in(x, y, w, h)
+}
+
+/// Mini blocky avatar (head/torso/arms/legs + hat) in the player's colors.
+pub fn avatar_mini(cx: f32, top: f32, scale: f32, av: &crate::avatar::Avatar) {
+    let c = |rgb: [u8; 3]| Color::from_rgba(rgb[0], rgb[1], rgb[2], 255);
+    let u = scale;
+    let shade = |rgb: [u8; 3], f: f32| Color::from_rgba((rgb[0] as f32 * f) as u8, (rgb[1] as f32 * f) as u8, (rgb[2] as f32 * f) as u8, 255);
+    // legs (right leg shaded for depth)
+    rounded(cx - 0.52 * u, top + 2.62 * u, 0.46 * u, 1.0 * u, 0.08 * u, c(av.pants));
+    rounded(cx + 0.06 * u, top + 2.62 * u, 0.46 * u, 1.0 * u, 0.08 * u, shade(av.pants, 0.78));
+    // torso + arms
+    rounded(cx - 0.58 * u, top + 1.52 * u, 1.16 * u, 1.14 * u, 0.10 * u, c(av.shirt));
+    rounded(cx + 0.20 * u, top + 1.52 * u, 0.38 * u, 1.14 * u, 0.10 * u, shade(av.shirt, 0.80));
+    rounded(cx - 0.98 * u, top + 1.52 * u, 0.36 * u, 1.08 * u, 0.09 * u, c(av.skin));
+    rounded(cx + 0.62 * u, top + 1.52 * u, 0.36 * u, 1.08 * u, 0.09 * u, shade(av.skin, 0.82));
+    // head + face
+    rounded(cx - 0.47 * u, top + 0.52 * u, 0.94 * u, 0.98 * u, 0.14 * u, c(av.skin));
+    rounded(cx + 0.16 * u, top + 0.52 * u, 0.31 * u, 0.98 * u, 0.14 * u, shade(av.skin, 0.86));
+    let ink = Color::from_rgba(25, 25, 35, 255);
+    draw_circle(cx - 0.20 * u, top + 0.98 * u, 0.075 * u, ink);
+    draw_circle(cx + 0.20 * u, top + 0.98 * u, 0.075 * u, ink);
+    draw_line(cx - 0.16 * u, top + 1.28 * u, cx + 0.16 * u, top + 1.28 * u, (0.07 * u).max(1.5), ink);
+    match av.hat {
+        crate::avatar::HatStyle::Cap => {
+            rounded(cx - 0.52 * u, top + 0.30 * u, 1.04 * u, 0.28 * u, 0.10 * u, c(av.hat_color));
+            rounded(cx - 0.52 * u, top + 0.52 * u, 1.30 * u, 0.11 * u, 0.05 * u, shade(av.hat_color, 0.85));
+        }
+        crate::avatar::HatStyle::None => {}
+        crate::avatar::HatStyle::Crown => {
+            rounded(cx - 0.52 * u, top + 0.28 * u, 1.04 * u, 0.30 * u, 0.06 * u, c(av.hat_color));
+            for i in 0..3 {
+                draw_triangle(vec2(cx - 0.52 * u + i as f32 * 0.36 * u, top + 0.30 * u), vec2(cx - 0.16 * u + i as f32 * 0.36 * u, top + 0.30 * u), vec2(cx - 0.34 * u + i as f32 * 0.36 * u, top - 0.02 * u), c(av.hat_color));
+            }
+        }
+        crate::avatar::HatStyle::Party => {
+            draw_triangle(vec2(cx - 0.47 * u, top + 0.56 * u), vec2(cx + 0.47 * u, top + 0.56 * u), vec2(cx, top - 0.52 * u), c(av.hat_color));
+            draw_circle(cx, top - 0.52 * u, 0.14 * u, WHITE);
+        }
+    }
+}
+
+/// Avatar in a rounded tile (friends/profile rows) with online dot.
+pub fn avatar_tile(x: f32, y: f32, size: f32, av: &crate::avatar::Avatar, online: Option<bool>) {
+    rounded(x, y, size, size, size * 0.24, PANEL2);
+    rounded_lines(x, y, size, size, size * 0.24, BORDER);
+    avatar_mini(x + size / 2.0, y + size * 0.10, size * 0.24, av);
+    if let Some(on) = online {
+        draw_circle(x + size - 5.0, y + size - 5.0, 7.0, BG);
+        draw_circle(x + size - 5.0, y + size - 5.0, 5.0, if on { GREEN } else { Color::new(0.45, 0.48, 0.55, 1.0) });
+    }
+}
+
+/// Rich generated game art: sky, sun, clouds, floating blocky islands,
+/// trees, coins, flag, avatar. Deterministic per game name. Used when we
+/// don't have the place data (online games); local games get a real 3D
+/// preview via `place_thumb`.
+pub fn game_art(x: f32, y: f32, w: f32, h: f32, seed_name: &str) {
+    let hash = hash_str(seed_name);
+    let skies: [(Color, Color, Color); 5] = [
+        (Color::new(0.35, 0.65, 0.98, 1.0), Color::new(0.65, 0.85, 1.0, 1.0), Color::new(0.37, 0.78, 0.43, 1.0)),
+        (Color::new(0.98, 0.55, 0.30, 1.0), Color::new(0.99, 0.80, 0.45, 1.0), Color::new(0.45, 0.72, 0.38, 1.0)),
+        (Color::new(0.16, 0.20, 0.45, 1.0), Color::new(0.38, 0.35, 0.72, 1.0), Color::new(0.30, 0.62, 0.45, 1.0)),
+        (Color::new(0.20, 0.75, 0.85, 1.0), Color::new(0.70, 0.95, 0.90, 1.0), Color::new(0.95, 0.80, 0.45, 1.0)),
+        (Color::new(0.55, 0.40, 0.95, 1.0), Color::new(0.95, 0.60, 0.85, 1.0), Color::new(0.40, 0.80, 0.55, 1.0)),
+    ];
+    let (sky1, sky2, grass) = skies[(hash % 5) as usize];
+    let bands = 16;
+    for i in 0..bands {
+        let t = i as f32 / bands as f32;
+        draw_rectangle(x, y + t * h, w, h / bands as f32 + 1.0, lerp_color(sky1, sky2, t));
+    }
+    let mut rng = hash ^ 0x9e3779b9;
+    let mut rnd = move || { rng = rng.wrapping_mul(1103515245).wrapping_add(12345); ((rng >> 9) % 1000) as f32 / 1000.0 };
+    // sun + clouds
+    let sun_x = x + w * (0.16 + rnd() * 0.62);
+    draw_circle(sun_x, y + h * 0.24, h * 0.17, Color::new(1.0, 0.92, 0.55, 0.35));
+    draw_circle(sun_x, y + h * 0.24, h * 0.11, Color::new(1.0, 0.95, 0.70, 1.0));
+    for _ in 0..3 {
+        let (clx, cly, s) = (x + rnd() * w * 0.85, y + h * (0.10 + rnd() * 0.25), h * (0.07 + rnd() * 0.05));
+        for (ox, r) in [(0.0, 1.0), (1.1, 0.75), (-1.0, 0.7)] {
+            draw_circle(clx + ox * s, cly, s * r, Color::new(1.0, 1.0, 1.0, 0.88));
+        }
+    }
+    // distant island silhouettes
+    for i in 0..3 {
+        let iw = w * (0.22 + rnd() * 0.16);
+        let ix = x + rnd() * (w - iw);
+        let iy = y + h * (0.34 + i as f32 * 0.10);
+        let c = lerp_color(sky2, grass, 0.45);
+        draw_triangle(vec2(ix, iy), vec2(ix + iw, iy), vec2(ix + iw / 2.0, iy + h * 0.16), Color::new(c.r, c.g, c.b, 0.75));
+        rounded(ix, iy - h * 0.035, iw, h * 0.07, h * 0.03, Color::new(c.r, c.g, c.b, 0.9));
+    }
+    // main blocky island: grass top + dirt underside (isometric-ish)
+    let gy = y + h * 0.68;
+    let dirt = Color::new(0.55, 0.38, 0.24, 1.0);
+    draw_triangle(vec2(x + w * 0.08, gy), vec2(x + w * 0.92, gy), vec2(x + w * 0.50, y + h * 1.02), dirt);
+    draw_triangle(vec2(x + w * 0.50, gy), vec2(x + w * 0.92, gy), vec2(x + w * 0.50, y + h * 1.02), lerp_color(dirt, INK, 0.25));
+    draw_triangle(vec2(x + w * 0.08, gy), vec2(x + w * 0.50, gy - h * 0.13), vec2(x + w * 0.92, gy), grass);
+    draw_triangle(vec2(x + w * 0.08, gy), vec2(x + w * 0.92, gy), vec2(x + w * 0.50, gy + h * 0.10), lerp_color(grass, INK, 0.12));
+    // blocky steps up the island
+    let step_cols = [Color::new(0.98, 0.75, 0.14, 1.0), Color::new(0.98, 0.45, 0.09, 1.0), Color::new(0.93, 0.28, 0.60, 1.0)];
+    for i in 0..3 {
+        let sx = x + w * (0.30 + i as f32 * 0.13);
+        let sy = gy - h * (0.10 + i as f32 * 0.11);
+        let sw2 = w * 0.13;
+        rounded(sx, sy, sw2, h * 0.09, 3.0, step_cols[i]);
+        rounded(sx, sy, sw2, h * 0.035, 3.0, lerp_color(step_cols[i], WHITE, 0.35));
+    }
+    // tree
+    let tx = x + w * 0.20;
+    draw_rectangle(tx - 2.0, gy - h * 0.24, 5.0, h * 0.20, Color::new(0.45, 0.30, 0.18, 1.0));
+    rounded(tx - h * 0.13, gy - h * 0.46, h * 0.26, h * 0.26, h * 0.06, Color::new(0.20, 0.66, 0.33, 1.0));
+    rounded(tx - h * 0.13, gy - h * 0.46, h * 0.26, h * 0.10, h * 0.06, Color::new(0.32, 0.80, 0.42, 1.0));
+    // coins + flag + avatar
+    for i in 0..3 {
+        let cxx = x + w * (0.36 + i as f32 * 0.13);
+        let cyy = gy - h * (0.24 + i as f32 * 0.11);
+        draw_circle(cxx, cyy, h * 0.045, Color::new(0.98, 0.80, 0.08, 1.0));
+        draw_circle_lines(cxx, cyy, h * 0.045, 2.0, Color::new(0.85, 0.62, 0.05, 1.0));
+    }
+    let fx = x + w * 0.78;
+    draw_line(fx, gy - h * 0.05, fx, gy - h * 0.42, 3.0, WHITE);
+    draw_triangle(vec2(fx, gy - h * 0.42), vec2(fx, gy - h * 0.26), vec2(fx + w * 0.11, gy - h * 0.34), Color::new(0.98, 0.45, 0.09, 1.0));
+    let av = crate::avatar::Avatar::default();
+    avatar_mini(x + w * 0.60, gy - h * 0.52, h * 0.115, &av);
+    rounded_lines(x, y, w, h, 10.0, Color::new(1.0, 1.0, 1.0, 0.14));
+}
+
+thread_local! {
+    static THUMBS: RefCell<HashMap<String, RenderTarget>> = RefCell::new(HashMap::new());
+}
+
+/// REAL 3D preview of a place, rendered once to a texture and cached.
+/// Falls back to generated art for empty places.
+pub fn place_thumb(x: f32, y: f32, w: f32, h: f32, place: &crate::model::Place) {
+    if place.blocks.is_empty() {
+        game_art(x, y, w, h, &place.name);
+        return;
+    }
+    let key = format!("{}:{}", place.name, place.blocks.len());
+    let tex = THUMBS.with(|t| {
+        let mut map = t.borrow_mut();
+        if map.len() > 24 { map.clear(); }
+        if !map.contains_key(&key) {
+            let rt = render_target(384, 384);
+            rt.texture.set_filter(FilterMode::Linear);
+            // frame the whole place
+            let (mut mn, mut mx) = ([f32::MAX; 3], [f32::MIN; 3]);
+            for b in &place.blocks {
+                for i in 0..3 {
+                    mn[i] = mn[i].min(b.pos[i] - b.size[i] / 2.0);
+                    mx[i] = mx[i].max(b.pos[i] + b.size[i] / 2.0);
+                }
+            }
+            let center = vec3((mn[0] + mx[0]) / 2.0, (mn[1] + mx[1]) / 2.0, (mn[2] + mx[2]) / 2.0);
+            let span = ((mx[0] - mn[0]).max(mx[2] - mn[2])).max(10.0);
+            let dist = span * 0.50 + 8.0;
+            let eye = center + vec3(dist * 0.82, dist * 0.55, dist * 0.52);
+            set_camera(&Camera3D {
+                position: eye,
+                target: center,
+                up: vec3(0.0, 1.0, 0.0),
+                fovy: 55.0f32.to_radians(),
+                aspect: Some(1.0),
+                render_target: Some(rt.clone()),
+                ..Default::default()
+            });
+            clear_background(crate::render::sky_color(place));
+            crate::render::draw_place(place, 0.8, None, None);
+            set_default_camera();
+            map.insert(key.clone(), rt);
+        }
+        map.get(&key).map(|rt| rt.texture.clone())
+    });
+    match tex {
+        Some(t) => {
+            draw_texture_ex(&t, x, y, WHITE, DrawTextureParams {
+                dest_size: Some(vec2(w, h)),
+                flip_y: true,
+                ..Default::default()
+            });
+            rounded_lines(x, y, w, h, 10.0, Color::new(1.0, 1.0, 1.0, 0.14));
+        }
+        None => game_art(x, y, w, h, &place.name),
+    }
+}
+
+// ---------- light theme (player app, matches reference Home) ----------
+pub const L_BG: Color = Color::new(0.973, 0.976, 0.980, 1.0);
+pub const L_CARD: Color = Color::new(1.0, 1.0, 1.0, 1.0);
+pub const L_TEXT: Color = Color::new(0.098, 0.106, 0.118, 1.0);
+pub const L_MUTED: Color = Color::new(0.353, 0.376, 0.408, 1.0); // >= 6:1 on white
+pub const L_BORDER: Color = Color::new(0.871, 0.886, 0.902, 1.0);
+pub const L_HOVER: Color = Color::new(0.918, 0.929, 0.941, 1.0);
+pub const L_FIELD: Color = Color::new(0.933, 0.941, 0.949, 1.0);
+pub const L_TEAL: Color = Color::new(0.059, 0.463, 0.431, 1.0);
+
+pub fn panel_light(x: f32, y: f32, w: f32, h: f32) {
+    rounded(x, y + 4.0, w, h, 16.0, Color::new(0.0, 0.0, 0.0, 0.08));
+    rounded(x, y, w, h, 16.0, L_CARD);
+    rounded_lines(x, y, w, h, 16.0, L_BORDER);
+}
+
+pub fn button_light(x: f32, y: f32, w: f32, h: f32, label: &str, accent: bool) -> bool {
+    button_light_icon(x, y, w, h, None, label, accent)
+}
+
+pub fn button_light_icon(x: f32, y: f32, w: f32, h: f32, kind: Option<IconKind>, label: &str, accent: bool) -> bool {
+    let hov = hovered(x, y, w, h);
+    let down = hov && is_mouse_button_down(MouseButton::Left);
+    let (ht, pt) = control_anim(x, y, w, h, label, hov, down);
+    let scale = if w <= 220.0 { 1.0 - 0.03 * pt } else { 1.0 };
+    let (bw, bh) = (w * scale, h * scale);
+    let (bx, by) = (x + (w - bw) / 2.0, y + (h - bh) / 2.0);
+    let (base, hover_c, fg) = if accent {
+        (ACCENT, ACCENT_HOVER, TEXT)
+    } else {
+        (L_CARD, L_HOVER, L_TEXT)
+    };
+    let mut bg = lerp_color(base, hover_c, ht);
+    if pt > 0.0 { bg = lerp_color(bg, INK, 0.10 * pt); }
+    let r = (bh / 2.0).min(14.0);
+    rounded(bx, by + 2.0, bw, bh, r, Color::new(0.0, 0.0, 0.0, 0.10 + 0.06 * ht));
+    rounded(bx, by, bw, bh, r, bg);
+    if !accent { rounded_lines(bx, by, bw, bh, r, L_BORDER); }
+    let mut size = if h >= 48.0 { 21.0 } else if h >= 40.0 { 19.0 } else { 16.0 };
+    let icon_s = if kind.is_some() { (h * 0.5).min(24.0) } else { 0.0 };
+    while size > 12.0 && text_width(label, size) + icon_s + 20.0 > w {
+        size -= 1.0;
+    }
+    let tw = text_width(label, size);
+    let group = if kind.is_some() { icon_s + 8.0 + tw } else { tw };
+    let gx = x + (w - group) / 2.0;
+    if let Some(k) = kind {
+        icon(k, gx + icon_s / 2.0, y + h / 2.0, icon_s, fg);
+    }
+    draw_t(label, gx + if kind.is_some() { icon_s + 8.0 } else { 0.0 }, y + h / 2.0 + size * 0.36, size, fg);
+    click_in(x, y, w, h)
+}
+
+pub fn text_field_light(x: f32, y: f32, w: f32, h: f32, value: &str, hint: &str, focused: bool) -> bool {
+    text_field_light_icon(x, y, w, h, value, hint, focused, Some(IconKind::Search))
+}
+
+pub fn text_field_light_plain(x: f32, y: f32, w: f32, h: f32, value: &str, hint: &str, focused: bool) -> bool {
+    text_field_light_icon(x, y, w, h, value, hint, focused, None)
+}
+
+fn text_field_light_icon(x: f32, y: f32, w: f32, h: f32, value: &str, hint: &str, focused: bool, kind: Option<IconKind>) -> bool {
+    let r = (h / 2.0).min(22.0);
+    rounded(x, y, w, h, r, L_FIELD);
+    rounded_lines(x, y, w, h, r, if focused { ACCENT } else { L_BORDER });
+    if focused {
+        rounded_lines(x - 2.0, y - 2.0, w + 4.0, h + 4.0, r + 2.0, Color::new(0.486, 0.361, 1.0, 0.40));
+    }
+    let pad = if kind.is_some() { 44.0 } else { 16.0 };
+    if let Some(k) = kind {
+        icon(k, x + 24.0, y + h / 2.0, 19.0, L_MUTED);
+    }
+    let mut shown = value.to_string();
+    while shown.len() > 1 && text_width(&shown, 18.0) > w - pad - 20.0 {
+        shown.remove(0);
+    }
+    if value.is_empty() {
+        draw_t(hint, x + pad, y + h / 2.0 + 6.5, 18.0, L_MUTED);
+    } else {
+        draw_t(&shown, x + pad, y + h / 2.0 + 6.5, 18.0, L_TEXT);
+    }
+    if focused && (get_time() * 2.0) as i64 % 2 == 0 {
+        let tw = text_width(&shown, 18.0);
+        draw_rectangle(x + pad + 2.0 + tw, y + 10.0, 2.0, h - 20.0, ACCENT);
+    }
+    click_in(x, y, w, h)
+}
+
+/// Generated art rendered ONCE to a texture, reused every frame (60 FPS:
+/// no re-drawing ~60 shapes per card per frame).
+pub fn game_art_cached(x: f32, y: f32, w: f32, h: f32, seed_name: &str) {
+    let key = format!("art:{seed_name}");
+    let tex = THUMBS.with(|t| {
+        let mut map = t.borrow_mut();
+        if map.len() > 40 { map.clear(); }
+        if !map.contains_key(&key) {
+            let rt = render_target(320, 320);
+            rt.texture.set_filter(FilterMode::Linear);
+            set_camera(&Camera2D {
+                zoom: vec2(2.0 / 320.0, 2.0 / 320.0),
+                target: vec2(160.0, 160.0),
+                render_target: Some(rt.clone()),
+                ..Default::default()
+            });
+            clear_background(WHITE);
+            game_art(0.0, 0.0, 320.0, 320.0, seed_name);
+            set_default_camera();
+            map.insert(key.clone(), rt);
+        }
+        map.get(&key).map(|rt| rt.texture.clone())
+    });
+    match tex {
+        Some(t) => {
+            draw_texture_ex(&t, x, y, WHITE, DrawTextureParams {
+                dest_size: Some(vec2(w, h)),
+                ..Default::default()
+            });
+            rounded_lines(x, y, w, h, 10.0, Color::new(0.0, 0.0, 0.0, 0.08));
+        }
+        None => game_art(x, y, w, h, seed_name),
     }
 }
 

@@ -36,9 +36,18 @@ pub fn install_dir() -> PathBuf {
 
 pub fn is_installed() -> bool {
     match std::env::current_exe() {
-        Ok(exe) => exe.starts_with(install_dir()),
+        Ok(exe) => {
+            exe.starts_with(install_dir())
+                || exe.parent().map(|d| d.join("sowa-installed.txt").exists()).unwrap_or(false)
+        }
         Err(_) => false,
     }
+}
+
+/// Marker file written into the install folder (lets a custom install
+/// location still count as installed).
+pub fn marker_contents(version: &str) -> String {
+    format!("Sowa {version}\nInstalled by the Sowa setup wizard.\n")
 }
 
 pub fn installed_exe(exe_name: &str) -> PathBuf {
@@ -87,15 +96,20 @@ fn reg_add(name: &str, value: &str) {
 /// On success returns the installed path of this app; caller launches it
 /// and exits.
 pub fn install_self(self_name: &str, sibling_name: &str) -> Result<PathBuf, String> {
+    install_to(&install_dir(), self_name, sibling_name)
+}
+
+/// Install into a chosen folder (setup wizard location step).
+pub fn install_to(dir: &std::path::Path, self_name: &str, sibling_name: &str) -> Result<PathBuf, String> {
     #[cfg(not(windows))]
     {
-        let _ = (self_name, sibling_name);
+        let _ = (dir, self_name, sibling_name);
         return Err("Install is Windows-only. On this OS just keep the exe where you like.".into());
     }
     #[cfg(windows)]
     {
         let current = std::env::current_exe().map_err(|e| e.to_string())?;
-        let dir = install_dir();
+        let dir = dir.to_path_buf();
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let dest = dir.join(self_name);
         if current != dest {
@@ -131,15 +145,31 @@ pub fn install_self(self_name: &str, sibling_name: &str) -> Result<PathBuf, Stri
                 );
             }
         }
-        // Uninstall registration.
+        // Uninstall registration (Installed Apps entry).
+        let _ = std::fs::write(dir.join("sowa-installed.txt"), marker_contents(env!("CARGO_PKG_VERSION")));
         reg_add("DisplayName", "Sowa");
         reg_add("Publisher", "sohailjrproject");
         reg_add("InstallLocation", &dir.display().to_string());
         reg_add("DisplayVersion", env!("CARGO_PKG_VERSION"));
+        reg_add("DisplayIcon", &format!("{},0", dir.join("Sowa.exe").display()));
+        reg_add("URLInfoAbout", "https://github.com/sohailjrproject/SowaLauncher");
         reg_add(
             "UninstallString",
-            &format!("\"{}\" --uninstall", dest.display()),
+            &format!("\"{}\" --uninstall", dir.join("Sowa.exe").display()),
         );
+        // EstimatedSize (KB) + no modify/repair buttons, like real installers.
+        let mut cmd = std::process::Command::new("reg");
+        cmd.args(["add", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Sowa",
+                  "/v", "EstimatedSize", "/t", "REG_DWORD", "/d", "9000", "/f"]);
+        quiet(&mut cmd);
+        let _ = cmd.status();
+        for v in ["NoModify", "NoRepair"] {
+            let mut cmd = std::process::Command::new("reg");
+            cmd.args(["add", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Sowa",
+                      "/v", v, "/t", "REG_DWORD", "/d", "1", "/f"]);
+            quiet(&mut cmd);
+            let _ = cmd.status();
+        }
         Ok(dest)
     }
 }
@@ -199,7 +229,11 @@ pub fn uninstall() {
             ]);
         quiet(&mut cmd);
         let _ = cmd.status();
-        let dir = install_dir();
+        // Remove the folder this exe actually lives in (custom locations too).
+        let dir = std::env::current_exe()
+            .ok()
+            .and_then(|e| e.parent().map(|p| p.to_path_buf()))
+            .unwrap_or_else(install_dir);
         let bat = std::env::temp_dir().join("sowa-uninstall.bat");
         let script = format!(
             "@echo off\r\nping 127.0.0.1 -n 3 >nul\r\nrmdir /s /q \"{}\"\r\ndel \"%~f0\"\r\n",
@@ -217,6 +251,11 @@ pub fn uninstall() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn marker() {
+        assert!(marker_contents("0.5.0").contains("0.5.0"));
+    }
 
     #[test]
     fn install_paths() {

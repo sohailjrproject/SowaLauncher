@@ -76,6 +76,17 @@ pub fn demo_place() -> Place {
     p.blocks.push(btn);
     p.blocks.push(b(Kind::Spinner, [0.0, 10.0, -65.5], [7.0, 0.6, 1.0], [239, 68, 68]));
     p.blocks.push(b(Kind::Enemy, [4.5, 10.0, -65.0], [1.6, 2.0, 1.6], [220, 38, 38]));
+    // v0.5 polish: second checkpoint + coin arc + guide signs
+    p.blocks.push(b(Kind::Checkpoint, [0.0, 9.25, -56.0], [4.0, 0.5, 4.0], [34, 197, 94]));
+    for i in 0..3 {
+        p.blocks.push(b(Kind::Coin, [-3.0 + i as f32 * 3.0, 10.6, -56.0], [1.0, 1.0, 0.3], [250, 204, 21]));
+    }
+    let mut sign2 = b(Kind::Sign, [3.5, 10.2, -60.0], [3.0, 2.4, 0.4], [180, 130, 80]);
+    sign2.text = "Yellow button opens the goal door!".into();
+    p.blocks.push(sign2);
+    let mut sign3 = b(Kind::Sign, [-3.5, 4.2, -27.0], [3.0, 2.4, 0.4], [180, 130, 80]);
+    sign3.text = "Bounce pad: jump on green to fly!".into();
+    p.blocks.push(sign3);
     p.blocks.push(b(Kind::Teleporter, [-5.0, 0.2, 5.0], [3.0, 0.4, 3.0], [168, 85, 247]));
     p.blocks.push(b(Kind::Teleporter, [-3.0, 9.2, -63.0], [3.0, 0.4, 3.0], [168, 85, 247]));
     p.blocks.push(b(Kind::Goal, [0.0, 11.0, -62.0], [2.0, 4.0, 2.0], [251, 146, 60]));

@@ -9,7 +9,7 @@ const DESCRIPTION: &str = "Sowa - play blocky games";
 #[allow(dead_code)]
 const FILENAME: &str = "Sowa.exe";
 #[allow(dead_code)]
-const ACCENT: [u8; 3] = [249, 115, 22];
+const ACCENT: [u8; 3] = [124, 92, 255];
 
 
 #[cfg(windows)]
