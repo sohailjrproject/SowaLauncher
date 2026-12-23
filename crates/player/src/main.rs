@@ -23,8 +23,11 @@ use sowa_core::wallet::{self, ItemKind, Wallet};
 fn window_conf() -> Conf {
     Conf {
         window_title: "Sowa".to_owned(),
-        window_width: 1280,
-        window_height: 720,
+        // QA: SOWA_WINDOW=390x844 renders phone/tiny/ultrawide states.
+        window_width: std::env::var("SOWA_WINDOW").ok()
+            .and_then(|v| v.split('x').next().and_then(|w| w.parse().ok())).unwrap_or(1280),
+        window_height: std::env::var("SOWA_WINDOW").ok()
+            .and_then(|v| v.split('x').nth(1).and_then(|h| h.parse().ok())).unwrap_or(720),
         icon: Some(ui::window_icon()),
         ..Default::default()
     }
@@ -54,6 +57,7 @@ struct NetGame {
     hosting: bool,
     server_id: Option<String>,
     server_rx: Option<Receiver<String>>,
+    disconnected: bool,
 }
 
 const SWATCHES: [[u8; 3]; 10] = [
@@ -350,19 +354,25 @@ impl Game {
 fn host_and_play(place: Place, username: &str, avatar: Avatar, session: Option<Session>, game_id: Option<String>) -> Result<Game, String> {
     let gname = place.name.clone();
     record_recent(&gname);
-    // If a server is already running on the port (previous session),
-    // joining it is fine too.
-    let _ = net::start_server(
+    // Prefer the standard port; if it's taken (old session still running,
+    // firewall, another app) host on a free port instead of silently
+    // joining the OLD server and serving friends the wrong game.
+    let bound = net::start_server(
         &format!("0.0.0.0:{}", net::DEFAULT_PORT),
         place.to_json(),
         username.to_string(),
-        gname,
-    );
+        gname.clone(),
+    )
+    .or_else(|_| {
+        net::start_server("0.0.0.0:0", place.to_json(), username.to_string(), gname)
+    })
+    .map_err(|e| format!("Couldn't start your server (firewall?): {e}"))?;
+    let port = bound.port();
     let ip = net::local_ip().unwrap_or_else(|| "127.0.0.1".into());
-    let addr = format!("{ip}:{}", net::DEFAULT_PORT);
+    let addr = format!("{ip}:{port}");
     let code = net::invite_code(&addr).unwrap_or_default();
     let (client, _json, players) =
-        Client::connect(&format!("127.0.0.1:{}", net::DEFAULT_PORT), username, avatar)?;
+        Client::connect(&format!("127.0.0.1:{port}"), username, avatar)?;
     // Register in the public server browser (background).
     let server_rx = session.map(|sess| {
         let (tx, rx) = std::sync::mpsc::channel();
@@ -385,6 +395,7 @@ fn host_and_play(place: Place, username: &str, avatar: Avatar, session: Option<S
         hosting: true,
         server_id: None,
         server_rx,
+        disconnected: false,
     });
     Ok(g)
 }
@@ -404,6 +415,7 @@ fn join_and_play(addr: &str, username: &str, avatar: Avatar) -> Result<Game, Str
         hosting: false,
         server_id: None,
         server_rx: None,
+        disconnected: false,
     });
     Ok(g)
 }
@@ -544,6 +556,13 @@ async fn main() {
     let mut login_user = String::new();
     let mut login_pass = String::new();
     let mut signup_mode = false;
+    // Sign-in redesign: one screen, form opens from a quiet button,
+    // last-used method remembered locally, in-app legal pages.
+    let mut auth_form_open = false;
+    let mut legal_page: Option<&'static str> = None;
+    let mut last_auth: String = std::fs::read_to_string(
+        sowa_core::model::sowa_dir().join("last-auth.txt")).unwrap_or_default().trim().to_string();
+    let mut pending_auth = String::new();
     if shot.is_none() {
         if let Some(stored) = supabase::load_session() {
         login_user = stored.username.clone();
@@ -581,6 +600,7 @@ async fn main() {
     // --- Sowas wallet / shop / palette ---
     let mut wallet: Wallet = wallet::load_wallet();
     let mut wallet_server = false; // true once currency.sql migration answers
+    let mut wallet_known = false; // false until first fetch answers (server OR local-only)
     let mut wallet_rx: Option<Receiver<Result<supabase::ServerWallet, String>>> = None;
     let mut shop_status = String::new();
     let mut palette = ui::Palette::default();
@@ -637,7 +657,9 @@ async fn main() {
                 detail = Some(DetailGame::from_place(&demo_place()));
                 screen = Screen::Detail;
             }
-            "login" => { session = None; screen = Screen::Login; }
+            "login" => { session = None; last_auth = "login".into(); screen = Screen::Login; }
+            "login-form" => { session = None; auth_form_open = true; last_auth = "login".into(); screen = Screen::Login; }
+            "login-legal" => { session = None; legal_page = Some("privacy"); screen = Screen::Login; }
             "login-error" => {
                 session = None;
                 login_user = "Sohail".into();
@@ -650,6 +672,7 @@ async fn main() {
             "servers" => { list_mode = 2; screen = Screen::Home; }
             "friends" => screen = Screen::Friends,
             "shop" | "wallet" => {
+                wallet_known = true; wallet_server = true;
                 wallet.balance = 350;
                 wallet.owned = vec!["hat_cap_indigo".into(), "trail_indigo".into()];
                 wallet.equipped_trail = Some("trail_indigo".into());
@@ -707,6 +730,12 @@ async fn main() {
                             });
                             profile_rx = Some(rx2);
                         }
+                        if !pending_auth.is_empty() {
+                            last_auth = pending_auth.clone();
+                            let _ = std::fs::create_dir_all(sowa_core::model::sowa_dir());
+                            let _ = std::fs::write(
+                                sowa_core::model::sowa_dir().join("last-auth.txt"), &last_auth);
+                        }
                         session = Some(sess);
                         screen = Screen::Home;
                         heartbeat_timer = 99.0;
@@ -733,8 +762,14 @@ async fn main() {
                         }
                     }
                     Err(e) => {
-                        supabase::clear_session();
-                        auth_status = e;
+                        // Airplane mode must not log you out: only a real
+                        // auth rejection clears the stored session.
+                        if supabase::is_offline_error(&e) {
+                            auth_status = "You're offline - your login is saved. Reconnect and reopen Sowa.".into();
+                        } else {
+                            supabase::clear_session();
+                            auth_status = e;
+                        }
                         screen = Screen::Login;
                     }
                 }
@@ -798,6 +833,7 @@ async fn main() {
                 match result {
                     Ok(sw) => {
                         wallet_server = true;
+                        wallet_known = true;
                         wallet.balance = sw.balance;
                         wallet.owned = sw.owned;
                         wallet.equipped_trail = sw.equipped_trail;
@@ -805,6 +841,7 @@ async fn main() {
                     }
                     Err(e) if e == "currency_not_installed" => {
                         wallet_server = false;
+                        wallet_known = true; // confirmed local-only mode
                     }
                     Err(e) => shop_status = e,
                 }
@@ -814,7 +851,7 @@ async fn main() {
         // when the migration is live, local wallet until then).
         {
             let playing = matches!(screen, Screen::Play) && game.is_some();
-            if playing && !earned_play {
+            if playing && !earned_play && wallet_known && wallet_rx.is_none() {
                 earned_play = true;
                 earned_win = false;
                 if wallet_server {
@@ -834,7 +871,7 @@ async fn main() {
             if !playing && !matches!(screen, Screen::Win) {
                 earned_play = false;
             }
-            if matches!(screen, Screen::Win) && !earned_win {
+            if matches!(screen, Screen::Win) && !earned_win && wallet_known && wallet_rx.is_none() {
                 earned_win = true;
                 if wallet_server {
                     if let Some(sess) = &session {
@@ -1089,69 +1126,171 @@ async fn main() {
                 }
             }
             Screen::Login => {
+                // One screen for sign-in + sign-up. No heading, no card.
+                // Sowa's real methods only (username+password via Supabase;
+                // no Apple/Google OAuth is wired, so no fake buttons).
                 clear_background(ui::BG);
-                let cx = screen_width() / 2.0;
-                ui::glow(cx, 150.0, 360.0, ui::ACCENT2);
-                ui::halftone(cx + 400.0, 130.0, 190.0, 100.0, ui::ACCENT);
-                ui::halftone(cx - 400.0, 560.0, 160.0, 90.0, ui::ACCENT);
-                ui::logo(cx - 40.0, 36.0, 80.0);
-                ui::heading2_centered(cx, 178.0, "Welcome", "Back", 54.0);
-                ui::centered(cx, 210.0, "Log in to play with friends", 19.0, ui::MUTED);
-                ui::panel_light(cx - 240.0, 236.0, 480.0, 330.0);
-                ui::label(cx - 200.0, 282.0, "Username", 18.0, ui::L_MUTED);
-                if ui::text_field_light_plain(cx - 200.0, 292.0, 400.0, 48.0, &login_user.clone(), "Username", focus_field == 10) {
-                    focus_field = 10;
-                }
-                ui::label(cx - 200.0, 372.0, "Password", 18.0, ui::L_MUTED);
-                let masked = "*".repeat(login_pass.chars().count());
-                if ui::text_field_light_plain(cx - 200.0, 382.0, 400.0, 48.0, &masked, "Password", focus_field == 11) {
-                    focus_field = 11;
-                }
-                if focus_field == 10 {
-                    ui::edit_text(&mut login_user, 20);
-                }
-                if focus_field == 11 {
-                    ui::edit_text(&mut login_pass, 64);
-                }
-                let busy = auth_rx.is_some();
-                let main_label = if busy {
-                    "Please wait..."
-                } else if signup_mode {
-                    "Sign up"
+                let sw = screen_width();
+                let sh = screen_height();
+                let cx = sw / 2.0;
+                let bw = 400.0f32.min(sw - 48.0).max(220.0);
+                let bx = cx - bw / 2.0;
+                if let Some(page) = legal_page {
+                    ui::logo(bx, 36.0, 44.0);
+                    ui::label(bx + 58.0, 66.0, if page == "privacy" { "Privacy" } else { "Terms" }, 28.0, ui::TEXT);
+                    let lines: &[&str] = if page == "privacy" {
+                        &["Sowa stores your username, avatar, friends,",
+                          "games you publish, and your Sowas balance on",
+                          "Supabase servers so multiplayer works.",
+                          "",
+                          "Your password is hashed by Supabase Auth.",
+                          "Sowa never sees or stores it in plain text.",
+                          "Your login token stays on this device.",
+                          "",
+                          "Hosting a game shares your IP address with",
+                          "players who join your server. Chat is sent",
+                          "to players in your game, not stored by Sowa.",
+                          "",
+                          "Delete your account data by asking the owner",
+                          "to remove your profile from Supabase."]
+                    } else {
+                        &["Play fair: no cheating, no impersonating",
+                          "other players, no hateful or unsafe content",
+                          "in games, names, or chat.",
+                          "",
+                          "Games you publish are yours. Publishing",
+                          "lets everyone on Sowa play them.",
+                          "",
+                          "Sowas are in-game coins with no cash value.",
+                          "They can't be bought with real money.",
+                          "",
+                          "Sowa is provided as-is. The owner may",
+                          "remove games or accounts that break",
+                          "these terms."]
+                    };
+                    for (i, line) in lines.iter().enumerate() {
+                        ui::label(bx, 130.0 + i as f32 * 26.0, line, 17.0, ui::MUTED);
+                    }
+                    if ui::button_light(bx, sh - 110.0, bw, 52.0, "Back", true)
+                        || is_key_pressed(KeyCode::Escape)
+                    {
+                        legal_page = None;
+                    }
+                } else if !auth_form_open {
+                    // Artwork up top: logo + halftone + avatar trio.
+                    ui::halftone(cx + bw * 0.42, sh * 0.16, 120.0, 64.0, ui::ACCENT);
+                    ui::halftone(cx - bw * 0.44, sh * 0.34, 90.0, 50.0, ui::ACCENT);
+                    ui::logo(cx - 52.0, sh * 0.14, 104.0);
+                    ui::centered(cx, sh * 0.14 + 150.0, "Sowa", 40.0, ui::TEXT);
+                    let mut av2 = avatar; av2.shirt = [45, 212, 191];
+                    let mut av3 = avatar; av3.shirt = [249, 115, 22];
+                    ui::avatar_mini(cx - 74.0, sh * 0.14 + 178.0, 20.0, &av2);
+                    ui::avatar_mini(cx, sh * 0.14 + 168.0, 24.0, &avatar);
+                    ui::avatar_mini(cx + 74.0, sh * 0.14 + 178.0, 20.0, &av3);
+                    // Buttons at thumb height.
+                    let by = (sh - 300.0).max(sh * 0.52);
+                    if ui::button_light(bx, by, bw, 56.0, "Continue with username", true) {
+                        sounds.click();
+                        signup_mode = false;
+                        auth_form_open = true;
+                        focus_field = 10;
+                    }
+                    if last_auth == "login" {
+                        ui::rounded(bx + bw - 92.0, by - 11.0, 84.0, 22.0, 11.0, ui::ACCENT2);
+                        ui::centered(bx + bw - 50.0, by + 5.0, "Last used", 13.0, ui::ON_ACCENT);
+                    }
+                    if ui::button_light(bx, by + 68.0, bw, 56.0, "Create account", false) {
+                        sounds.click();
+                        signup_mode = true;
+                        auth_form_open = true;
+                        focus_field = 10;
+                    }
+                    if last_auth == "signup" {
+                        ui::rounded(bx + bw - 92.0, by + 57.0, 84.0, 22.0, 11.0, ui::ACCENT2);
+                        ui::centered(bx + bw - 50.0, by + 73.0, "Last used", 13.0, ui::ON_ACCENT);
+                    }
+                    if !auth_status.is_empty() {
+                        ui::centered_fit(cx, by + 152.0, &auth_status.clone(), 16.0, bw, Color::new(0.85, 0.35, 0.3, 1.0));
+                    }
+                    // Privacy + terms, bottom.
+                    let pw2 = 74.0;
+                    if ui::click_in(cx - pw2 - 8.0, sh - 52.0, pw2, 32.0) {
+                        legal_page = Some("privacy");
+                    }
+                    ui::centered(cx - pw2 / 2.0 - 8.0, sh - 30.0, "Privacy", 15.0, ui::MUTED);
+                    ui::centered(cx, sh - 30.0, "·", 15.0, ui::FAINT);
+                    if ui::click_in(cx + 8.0, sh - 52.0, pw2, 32.0) {
+                        legal_page = Some("terms");
+                    }
+                    ui::centered(cx + pw2 / 2.0 + 8.0, sh - 30.0, "Terms", 15.0, ui::MUTED);
                 } else {
-                    "Log in"
-                };
-                if busy {
-                    ui::spinner(cx + 168.0, 477.0, 11.0);
-                }
-                if (ui::button_light(cx - 200.0, 450.0, 400.0, 54.0, main_label, true)
-                    || (is_key_pressed(KeyCode::Enter) && focus_field >= 10))
-                    && !busy
-                {
-                    sounds.click();
-                    auth_status = if signup_mode { "Creating account...".into() } else { "Logging in...".into() };
-                    let (u, pw, su) = (login_user.clone(), std::mem::take(&mut login_pass), signup_mode);
-                    let (tx, rx) = std::sync::mpsc::channel();
-                    std::thread::spawn(move || {
-                        let _ = tx.send(if su {
-                            supabase::signup(&u, &pw)
-                        } else {
-                            supabase::login(&u, &pw)
+                    // The form: both actions on one screen, no tabs.
+                    ui::logo(bx, 32.0, 44.0);
+                    if ui::click_in(bx + bw - 70.0, 32.0, 70.0, 44.0)
+                        || is_key_pressed(KeyCode::Escape)
+                    {
+                        auth_form_open = false;
+                        login_pass.clear();
+                        auth_status.clear();
+                    }
+                    ui::centered(bx + bw - 35.0, 60.0, "Back", 17.0, ui::MUTED);
+                    let fy = (sh * 0.30).min(300.0);
+                    ui::label(bx, fy, "Username", 17.0, ui::MUTED);
+                    if ui::text_field_light_plain(bx, fy + 10.0, bw, 52.0, &login_user.clone(), "Username", focus_field == 10) {
+                        focus_field = 10;
+                    }
+                    ui::label(bx, fy + 96.0, "Password", 17.0, ui::MUTED);
+                    let masked = "*".repeat(login_pass.chars().count());
+                    if ui::text_field_light_plain(bx, fy + 106.0, bw, 52.0, &masked, "Password (8+ characters)", focus_field == 11) {
+                        focus_field = 11;
+                    }
+                    if focus_field == 10 {
+                        ui::edit_text(&mut login_user, 20);
+                    }
+                    if focus_field == 11 {
+                        ui::edit_text(&mut login_pass, 64);
+                    }
+                    let busy = auth_rx.is_some();
+                    let by = (sh - 300.0).max(fy + 200.0);
+                    let mut submit: Option<bool> = None; // Some(signup?)
+                    let main_label = if busy { "Please wait..." }
+                        else if signup_mode { "Create account" } else { "Log in" };
+                    if ui::button_light(bx, by, bw, 56.0, main_label, true) && !busy {
+                        submit = Some(signup_mode);
+                    }
+                    if (last_auth == "signup") == signup_mode && !last_auth.is_empty() {
+                        ui::rounded(bx + bw - 92.0, by - 11.0, 84.0, 22.0, 11.0, ui::ACCENT2);
+                        ui::centered(bx + bw - 50.0, by + 5.0, "Last used", 13.0, ui::ON_ACCENT);
+                    }
+                    let other_label = if signup_mode { "Log in instead" } else { "Create account instead" };
+                    if ui::button_light(bx, by + 68.0, bw, 52.0, other_label, false) && !busy {
+                        submit = Some(!signup_mode);
+                    }
+                    if is_key_pressed(KeyCode::Enter) && focus_field >= 10 && !busy {
+                        submit = Some(signup_mode);
+                    }
+                    if busy {
+                        ui::spinner(cx, by + 150.0, 11.0);
+                    }
+                    if let Some(su) = submit {
+                        sounds.click();
+                        signup_mode = su;
+                        pending_auth = if su { "signup".into() } else { "login".into() };
+                        auth_status = if su { "Creating account...".into() } else { "Logging in...".into() };
+                        let (u, pw) = (login_user.clone(), std::mem::take(&mut login_pass));
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        std::thread::spawn(move || {
+                            let _ = tx.send(if su {
+                                supabase::signup(&u, &pw)
+                            } else {
+                                supabase::login(&u, &pw)
+                            });
                         });
-                    });
-                    auth_rx = Some(rx);
-                }
-                let switch_label = if signup_mode {
-                    "Already have an account? Log in"
-                } else {
-                    "New to Sowa? Sign up"
-                };
-                if ui::button_light(cx - 200.0, 514.0, 400.0, 40.0, switch_label, false) {
-                    signup_mode = !signup_mode;
-                    auth_status.clear();
-                }
-                if !auth_status.is_empty() {
-                    ui::centered_fit(cx, 602.0, &auth_status.clone(), 18.0, screen_width() - 80.0, Color::new(0.78, 0.16, 0.16, 1.0));
+                        auth_rx = Some(rx);
+                    }
+                    if !auth_status.is_empty() {
+                        ui::centered_fit(cx, by + 152.0, &auth_status.clone(), 16.0, bw, Color::new(0.85, 0.35, 0.3, 1.0));
+                    }
                 }
             }
             Screen::Home => {
@@ -1742,9 +1881,13 @@ async fn main() {
                 }
                 if ui::button_light(lx + 352.0, 108.0, 168.0, 44.0, "Add friend", true) {
                     sounds.click();
-                    if let Some(sess) = &session {
-                        let (sess2, name) = (sess.clone(), add_username.clone());
-                        friends_status = format!("Friend request sent to {}!", add_username.trim());
+                    if !supabase::valid_username(&add_username) {
+                        friends_status = "Usernames are 3-20 letters, numbers or _.".into();
+                    } else if acct_rx.is_some() {
+                        friends_status = "One sec - still working on the last one...".into();
+                    } else if let Some(sess) = &session {
+                        let (sess2, name) = (sess.clone(), add_username.trim().to_string());
+                        friends_status = format!("Sending request to {}...", name);
                         let (tx, rx) = std::sync::mpsc::channel();
                         std::thread::spawn(move || {
                             let r = supabase::send_friend_request(&sess2, &name)
@@ -1766,7 +1909,8 @@ async fn main() {
                             }
                         });
                         acct_rx = Some(rx2);
-                        add_username.clear();
+                        // Keep the typed name until success is known, so a
+                        // failure doesn't eat the user's input.
                     }
                 }
                 let mut y = 168.0;
@@ -1923,12 +2067,19 @@ async fn main() {
                     ui::edit_text(&mut friend_addr, 40);
                 }
                 if ui::button_light(rx0 + 420.0, fy + 10.0, 100.0, 42.0, "Add", true) {
-                    friends.add(&friend_name, &friend_addr);
-                    let _ = save_friends(&friends);
-                    friend_name.clear();
-                    friend_addr.clear();
-                    presence_timer = 99.0;
                     sounds.click();
+                    if friend_name.trim().is_empty() {
+                        friends_status = "Type your friend's username first.".into();
+                    } else if net::resolve_address(friend_addr.trim()).is_none() {
+                        friends_status = "That code/address doesn't look right (SOWA-XXXXX-XXXXX or IP:port).".into();
+                    } else {
+                        friends.add(&friend_name, &friend_addr);
+                        let _ = save_friends(&friends);
+                        friends_status = format!("Added {}!", friend_name.trim());
+                        friend_name.clear();
+                        friend_addr.clear();
+                        presence_timer = 99.0;
+                    }
                 }
                 if !friends_status.is_empty() {
                     ui::centered_fit(cx, screen_height() - 76.0, &friends_status.clone(), 18.0, screen_width() - 80.0, ui::L_TEAL);
@@ -2023,6 +2174,7 @@ async fn main() {
                 ui::label(cx0 + 84.0, py + 130.0, &format!("{} Sowas", wallet.balance), 29.0, ui::TEXT);
                 ui::label(cx0 + 84.0, py + 156.0,
                     if wallet_server { "Server wallet - balance is saved to your account." }
+                    else if !wallet_known { "Checking your wallet... buying unlocks in a sec." }
                     else { "Local wallet - owner: paste docs/currency.sql in Supabase to make balances server-side." },
                     15.0, ui::MUTED);
                 let daily_done = wallet.last_daily_day == wallet::today_day() && !wallet_server;
@@ -2030,7 +2182,11 @@ async fn main() {
                     if daily_done { "Daily claimed" } else { "Claim daily +50" }, !daily_done)
                 {
                     sounds.click();
-                    if wallet_server {
+                    if !wallet_known {
+                        shop_status = "Still checking your wallet - try again in a sec.".into();
+                    } else if wallet_rx.is_some() {
+                        shop_status = "One sec - finishing the last wallet action...".into();
+                    } else if wallet_server {
                         if let Some(sess) = &session {
                             let (tx, rx) = std::sync::mpsc::channel();
                             let sess2 = sess.clone();
@@ -2108,7 +2264,11 @@ async fn main() {
                 }
                 if let Some(id) = buy_id {
                     sounds.click();
-                    if wallet_server {
+                    if !wallet_known {
+                        shop_status = "Still checking your wallet - try again in a sec.".into();
+                    } else if wallet_rx.is_some() {
+                        shop_status = "One sec - finishing the last wallet action...".into();
+                    } else if wallet_server {
                         if let Some(sess) = &session {
                             let (tx, rx) = std::sync::mpsc::channel();
                             let sess2 = sess.clone();
@@ -2133,7 +2293,7 @@ async fn main() {
                     if is_trail {
                         wallet.equipped_trail = eq.clone();
                         wallet::save_wallet(&wallet);
-                        if wallet_server {
+                        if wallet_server && wallet_rx.is_none() {
                             if let Some(sess) = &session {
                                 let (tx, rx) = std::sync::mpsc::channel();
                                 let sess2 = sess.clone();
@@ -2297,7 +2457,17 @@ async fn main() {
                             // sanitize strings, clamp numbers, replace the
                             // remote set (departed/fake players expire).
                             for _ in 0..64 {
-                                let Ok(msg) = ng.client.incoming.try_recv() else { break };
+                                let msg = match ng.client.incoming.try_recv() {
+                                    Ok(m) => m,
+                                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                                        if !ng.disconnected {
+                                            ng.disconnected = true;
+                                            ng.chat.push("Connection lost - leave and rejoin to reconnect.".into());
+                                        }
+                                        break;
+                                    }
+                                };
                                 match msg {
                                     Msg::Snapshot { players } => {
                                         let mut next = std::collections::HashMap::new();
@@ -2336,15 +2506,22 @@ async fn main() {
                         if g.net.is_some() {
                             if chat_typing {
                                 if is_key_pressed(KeyCode::Enter) {
-                                    if !chat_input.trim().is_empty() {
+                                    let mut sent = chat_input.trim().is_empty();
+                                    if !sent {
                                         if let Some(ng) = g.net.as_mut() {
-                                            ng.client.send(&Msg::Chat {
+                                            sent = ng.client.send(&Msg::Chat {
                                                 from: username.clone(),
                                                 text: chat_input.clone(),
                                             });
+                                            if !sent && !ng.disconnected {
+                                                ng.disconnected = true;
+                                                ng.chat.push("Connection lost - message not sent.".into());
+                                            }
                                         }
                                     }
-                                    chat_input.clear();
+                                    if sent {
+                                        chat_input.clear();
+                                    }
                                     chat_typing = false;
                                 } else if is_key_pressed(KeyCode::Escape) {
                                     chat_typing = false;

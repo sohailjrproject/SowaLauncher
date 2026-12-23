@@ -182,7 +182,7 @@ fn color_from_props(props: &str) -> [u8; 3] {
 
 pub fn import_roblox_xml(xml: &str, stem: &str) -> ImportReport {
     let mut rep = ImportReport {
-        place_name: Some(stem.to_string()),
+        place_name: Some(crate::model::sanitize_text(stem, 48)),
         ..Default::default()
     };
     // Walk every <Item class="X" ...> ... matching is flat: Roblox XML
@@ -712,7 +712,7 @@ fn mesh_report(
     ];
     let mut b = Block::new(Kind::Mesh, [0.0, size[1] / 2.0, 0.0]);
     b.size = size;
-    b.name = stem.chars().take(48).collect();
+    b.name = crate::model::sanitize_text(stem, 48);
     if let Some(c) = colors.first() {
         b.color = *c;
     }
@@ -723,7 +723,7 @@ fn mesh_report(
     });
     ImportReport {
         blocks: vec![b],
-        place_name: Some(stem.to_string()),
+        place_name: Some(crate::model::sanitize_text(stem, 48)),
         imported: 1,
         notes,
         ..Default::default()

@@ -20,8 +20,11 @@ use std::path::PathBuf;
 fn window_conf() -> Conf {
     Conf {
         window_title: "Sowa Studios".to_owned(),
-        window_width: 1280,
-        window_height: 720,
+        // QA: SOWA_WINDOW=390x844 renders phone/tiny/ultrawide states.
+        window_width: std::env::var("SOWA_WINDOW").ok()
+            .and_then(|v| v.split('x').next().and_then(|w| w.parse().ok())).unwrap_or(1280),
+        window_height: std::env::var("SOWA_WINDOW").ok()
+            .and_then(|v| v.split('x').nth(1).and_then(|h| h.parse().ok())).unwrap_or(720),
         icon: Some(ui::window_icon()),
         ..Default::default()
     }
@@ -202,7 +205,7 @@ impl Editor {
                 self.tool = Tool::Select;
                 if let Some(n) = name {
                     if self.place.name == "My Game" || self.place.name.is_empty() {
-                        self.place.name = n;
+                        self.place.name = sowa_core::model::sanitize_text(&n, 48);
                     }
                 }
                 // frame camera on imported content
@@ -375,8 +378,13 @@ async fn main() {
                         ed.login_pass.clear();
                     }
                     Err(e) => {
-                        supabase::clear_session();
-                        ed.status = e;
+                        // Offline != logged out: keep the saved session.
+                        if supabase::is_offline_error(&e) {
+                            ed.status = "You're offline - your login is saved. Reconnect and reopen Studios.".into();
+                        } else {
+                            supabase::clear_session();
+                            ed.status = e;
+                        }
                     }
                 }
             }
@@ -387,19 +395,17 @@ async fn main() {
                 match result {
                     Ok(_) => {
                         ed.status = format!(
-                            "Published '{}' ONLINE! +100 Sowas earned. It now shows in Sowa for everyone.",
+                            "Published '{}' ONLINE! It now shows in Sowa for everyone.",
                             ed.place.name
                         );
+                        // Server earn only - crediting the local wallet too
+                        // double-paid, and claiming "+100 earned" before
+                        // the server answered was a lie when offline.
                         if let Some(sess) = &ed.session {
                             let sess2 = sess.clone();
                             std::thread::spawn(move || {
                                 let _ = supabase::earn_sowas(&sess2, "publish");
                             });
-                        }
-                        {
-                            let mut w = sowa_core::wallet::load_wallet();
-                            w.earn(sowa_core::wallet::PUBLISH_REWARD, "publishing a game");
-                            sowa_core::wallet::save_wallet(&w);
                         }
                         ed.show_publish = false;
                         ed.focus = Focus::None;

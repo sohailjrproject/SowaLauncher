@@ -192,7 +192,13 @@ pub fn query_status(addr: &str) -> Option<(String, usize, usize, String)> {
             players,
             max,
             host,
-        }) => Some((game, players, max, host)),
+        }) => Some((
+            // Any LAN server can answer: cap strings before per-frame draw.
+            crate::model::sanitize_text(&game, 64),
+            players.min(50),
+            max.min(50),
+            crate::model::sanitize_text(&host, 24),
+        )),
         _ => None,
     }
 }
@@ -559,7 +565,9 @@ impl Client {
             Some(Msg::Error { text }) => return Err(text),
             _ => return Err("That server isn't a Sowa server.".into()),
         };
-        let _ = stream.set_read_timeout(None);
+        // Snapshots arrive ~20Hz; 10s of silence = dead/half-open link.
+        // Reader then exits and the channel disconnects (detectable).
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
         let (tx, rx): (SyncSender<Msg>, Receiver<Msg>) = sync_channel(256);
         std::thread::spawn(move || loop {
             let Some(line) = read_line_capped(&mut reader, MAX_LINE_BYTES) else { break };
@@ -584,8 +592,9 @@ impl Client {
         ))
     }
 
-    pub fn send(&mut self, msg: &Msg) {
-        let _ = self.writer.write_all(encode(msg).as_bytes());
+    /// False when the connection is dead (chat must not vanish silently).
+    pub fn send(&mut self, msg: &Msg) -> bool {
+        self.writer.write_all(encode(msg).as_bytes()).is_ok()
     }
 }
 

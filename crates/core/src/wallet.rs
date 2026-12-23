@@ -131,10 +131,22 @@ pub fn wallet_path() -> PathBuf {
     sowa_dir().join("wallet.json")
 }
 pub fn load_wallet() -> Wallet {
-    std::fs::read_to_string(wallet_path())
+    // Cap everything: a corrupt/huge wallet file must not blow up layout
+    // (history[0] is drawn) or mint absurd balances locally.
+    let mut w: Wallet = std::fs::read_to_string(wallet_path())
         .ok()
+        .filter(|t| t.len() < 256 * 1024)
         .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    w.balance = w.balance.clamp(0, 10_000_000);
+    w.owned.retain(|id| item(id).is_some());
+    w.owned.dedup();
+    if w.equipped_trail.as_deref().map(|id| item(id).is_none()).unwrap_or(false) {
+        w.equipped_trail = None;
+    }
+    w.history = w.history.iter().take(30)
+        .map(|h| crate::model::sanitize_text(h, 80)).collect();
+    w
 }
 pub fn save_wallet(w: &Wallet) {
     let _ = std::fs::create_dir_all(sowa_dir());

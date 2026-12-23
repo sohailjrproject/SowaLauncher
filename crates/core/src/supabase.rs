@@ -15,6 +15,11 @@ use std::time::Duration;
 pub const SUPABASE_URL: &str = "https://axtcihirwcogyeffclfr.supabase.co";
 pub const SUPABASE_KEY: &str = "sb_publishable_p2iEXeEdO39wGcsN_NPjOA_QUstNTFO";
 
+/// Transport failure (airplane mode/timeout) - NOT an auth rejection.
+/// Callers must never clear the stored session for this.
+pub const OFFLINE_ERR: &str = "Can't reach Sowa servers - check your internet and try again.";
+pub fn is_offline_error(e: &str) -> bool { e == OFFLINE_ERR }
+
 pub fn synthetic_email(username: &str) -> String {
     format!("{}@sowa.local", username.trim().to_lowercase())
 }
@@ -129,7 +134,7 @@ fn call(
             let text = read_capped(resp);
             Ok((status, serde_json::from_str(&text).unwrap_or(Value::Null)))
         }
-        Err(_) => Err("Can't reach Sowa servers - check your internet and try again.".into()),
+        Err(_) => Err(OFFLINE_ERR.into()),
     }
 }
 
@@ -187,11 +192,20 @@ pub fn signup(username: &str, password: &str) -> Result<Session, String> {
     if !valid_username(username) {
         return Err("Username must be 3-20 letters, numbers or _.".into());
     }
-    if password.len() < 8 {
+    if password.chars().count() < 8 {
         return Err("Password too short - use at least 8 characters.".into());
     }
-    if password.len() > 128 {
+    if password.chars().count() > 128 {
         return Err("Password too long - use at most 128 characters.".into());
+    }
+    // Masked fields hide spaces: an all-space or space-padded password
+    // signs up fine then locks the user out at login. Reject at signup
+    // only; login stays verbatim for accounts that already exist.
+    if password.trim().is_empty() {
+        return Err("Password can't be only spaces.".into());
+    }
+    if password != password.trim() {
+        return Err("Password can't start or end with a space.".into());
     }
     let (status, v) = call(
         "POST",
@@ -213,7 +227,7 @@ pub fn signup(username: &str, password: &str) -> Result<Session, String> {
 }
 
 pub fn login(username: &str, password: &str) -> Result<Session, String> {
-    if !valid_username(username) || password.is_empty() || password.len() > 128 {
+    if !valid_username(username) || password.is_empty() || password.chars().count() > 128 {
         return Err("Wrong username or password.".into());
     }
     let username = username.trim();
@@ -267,7 +281,7 @@ pub struct Profile {
 fn parse_profile(v: &Value) -> Option<Profile> {
     Some(Profile {
         id: v.get("id")?.as_str()?.to_string(),
-        username: v.get("username")?.as_str()?.to_string(),
+        username: crate::model::sanitize_text(v.get("username")?.as_str()?, 24),
         avatar: v
             .get("avatar")
             .filter(|a| !a.is_null())
@@ -276,9 +290,12 @@ fn parse_profile(v: &Value) -> Option<Profile> {
 }
 
 pub fn lookup_username(s: &Session, username: &str) -> Result<Option<Profile>, String> {
+    // Accounts are case-insensitively unique (synthetic email lowercases),
+    // so lookup must be too. Escape ilike wildcards in the input.
+    let esc = username.trim().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
     let path = format!(
-        "/rest/v1/profiles?username=eq.{}&select=id,username,display_name,avatar",
-        urlencode(username.trim())
+        "/rest/v1/profiles?username=ilike.{}&select=id,username,display_name,avatar",
+        urlencode(&esc)
     );
     let (status, v) = call("GET", &path, None, Some(&s.access_token), None)?;
     if status >= 300 {
@@ -457,7 +474,7 @@ pub fn fetch_friends(s: &Session) -> Result<FriendsData, String> {
             game_name: pres
                 .and_then(|p| p.get("game_name"))
                 .and_then(|x| x.as_str())
-                .map(|x| x.to_string()),
+                .map(|x| crate::model::sanitize_text(x, 64)),
             server_address: pres
                 .and_then(|p| p.get("server_address"))
                 .and_then(|x| x.as_str())
@@ -601,8 +618,8 @@ pub fn fetch_online_games(s: &Session) -> Result<Vec<OnlineGame>, String> {
                             .get("profiles")
                             .and_then(|p| p.get("username"))
                             .and_then(|x| x.as_str())
-                            .unwrap_or("?")
-                            .to_string(),
+                            .map(|x| crate::model::sanitize_text(x, 24))
+                            .unwrap_or_else(|| "?".to_string()),
                     })
                 })
                 .collect()
@@ -628,6 +645,11 @@ pub fn download_game(s: &Session, game_id: &str) -> Result<String, String> {
         .get("place_json")
         .filter(|p| !p.is_null())
         .ok_or("Game has no place data.")?;
+    let text = place.to_string();
+    if text.len() > crate::model::MAX_PLACE_JSON_BYTES {
+        return Err("That game is too big to load.".into());
+    }
+    // Count the play only for a game that can actually load.
     let _ = call(
         "POST",
         "/rest/v1/rpc/increment_game_plays",
@@ -635,10 +657,6 @@ pub fn download_game(s: &Session, game_id: &str) -> Result<String, String> {
         Some(&s.access_token),
         None,
     );
-    let text = place.to_string();
-    if text.len() > crate::model::MAX_PLACE_JSON_BYTES {
-        return Err("That game is too big to load.".into());
-    }
     Ok(text)
 }
 
@@ -661,17 +679,22 @@ pub fn publish_game_online(
     parsed.name = name.clone();
     parsed.description = description.clone();
     let place: Value = serde_json::from_str(&parsed.to_json()).unwrap_or(Value::Null);
+    // Idempotent publish: deterministic row id from owner+name, upserted.
+    // A retry after a lost response updates the same row instead of
+    // creating a duplicate game; republishing the same name updates it.
+    let game_id = publish_row_id(&s.user_id, &name);
     let (status, v) = call(
         "POST",
-        "/rest/v1/games",
+        "/rest/v1/games?on_conflict=id",
         Some(json!({
+            "id": game_id,
             "owner": s.user_id,
             "name": name,
             "description": description,
             "place_json": place
         })),
         Some(&s.access_token),
-        Some("return=representation"),
+        Some("resolution=merge-duplicates,return=representation"),
     )?;
     if status >= 300 {
         return Err(error_message(status, &v));
@@ -725,14 +748,14 @@ pub fn fetch_servers(s: &Session) -> Result<Vec<LiveServer>, String> {
                             .get("games")
                             .and_then(|g| g.get("name"))
                             .and_then(|x| x.as_str())
-                            .unwrap_or("Sowa game")
-                            .to_string(),
+                            .map(|x| crate::model::sanitize_text(x, 64))
+                            .unwrap_or_else(|| "Sowa game".to_string()),
                         host_name: r
                             .get("profiles")
                             .and_then(|p| p.get("username"))
                             .and_then(|x| x.as_str())
-                            .unwrap_or("?")
-                            .to_string(),
+                            .map(|x| crate::model::sanitize_text(x, 24))
+                            .unwrap_or_else(|| "?".to_string()),
                     })
                 })
                 .collect()
@@ -793,6 +816,27 @@ pub fn unregister_server(s: &Session, server_id: &str) {
     let _ = call("DELETE", &path, None, Some(&s.access_token), None);
 }
 
+/// Stable UUID-shaped id for (owner, game name): FNV-1a 128-bit-ish
+/// (two 64-bit lanes). Same owner republishing the same name = same row.
+pub fn publish_row_id(owner: &str, name: &str) -> String {
+    fn lane(seed: u64, bytes: &[u8]) -> u64 {
+        let mut h = seed;
+        for b in bytes {
+            h ^= *b as u64;
+            h = h.wrapping_mul(0x100000001b3);
+        }
+        h
+    }
+    let key = format!("{owner}\u{1}{}", name.trim().to_lowercase());
+    let a = lane(0xcbf29ce484222325, key.as_bytes());
+    let b = lane(0x84222325cbf29ce4, key.as_bytes());
+    format!(
+        "{:08x}-{:04x}-4{:03x}-a{:03x}-{:012x}",
+        (a >> 32) as u32, (a >> 16) as u16, (a & 0xfff) as u16,
+        (b >> 48) as u16 & 0xfff, b & 0xffffffffffff
+    )
+}
+
 fn urlencode(s: &str) -> String {
     s.bytes()
         .map(|b| match b {
@@ -850,6 +894,33 @@ mod tests {
         assert!(error_message(400, &json!({"msg":"User already registered"})).contains("taken"));
         assert!(error_message(400, &json!({"error_description":"Invalid login credentials"})).contains("Wrong"));
         assert!(error_message(409, &json!({})).contains("Already friends"));
+    }
+
+    #[test]
+    fn adversarial_inputs() {
+        // emoji / RTL / blank usernames rejected with no network call
+        assert!(!valid_username(""));
+        assert!(!valid_username("   "));
+        assert!(!valid_username("😀😀😀"));
+        assert!(!valid_username("abc😀"));
+        assert!(!valid_username("مرحبا"));
+        // space passwords rejected at signup (before network)
+        assert!(signup("valid_name", "        ").unwrap_err().contains("only spaces"));
+        assert!(signup("valid_name", " hunter22").unwrap_err().contains("start or end"));
+        assert!(signup("valid_name", "hunter22 ").unwrap_err().contains("start or end"));
+        assert!(signup("valid_name", "short").unwrap_err().contains("too short"));
+        // offline marker round-trip
+        assert!(is_offline_error(OFFLINE_ERR));
+        assert!(!is_offline_error("Wrong username or password."));
+    }
+
+    #[test]
+    fn publish_id_is_stable_and_valid() {
+        let id = publish_row_id("user-1", "My Game");
+        assert_eq!(id, publish_row_id("user-1", "my game"));
+        assert_ne!(id, publish_row_id("user-1", "Other"));
+        assert_ne!(id, publish_row_id("user-2", "My Game"));
+        assert!(valid_uuid(&id), "{id}");
     }
 
     #[test]
