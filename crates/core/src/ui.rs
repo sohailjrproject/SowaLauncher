@@ -442,6 +442,20 @@ pub fn centered_fit(x_center: f32, y: f32, text: &str, size: f32, max_w: f32, co
     centered(x_center, y, text, size, color);
 }
 
+/// Left-aligned label truncated with … to fit max_w (chat/HUD/status).
+pub fn label_fit(x: f32, y: f32, text: &str, size: f32, max_w: f32, color: Color) {
+    if text_width(text, size) <= max_w {
+        label(x, y, text, size, color);
+        return;
+    }
+    let mut shown = String::new();
+    for c in text.chars() {
+        if text_width(&format!("{shown}{c}..."), size) > max_w { break; }
+        shown.push(c);
+    }
+    label(x, y, &format!("{shown}..."), size, color);
+}
+
 pub fn chip(x: f32, y: f32, text: &str, fg: Color) -> f32 {
     let tw = text_width(text, 15.0);
     let w = tw + 20.0;
@@ -565,6 +579,18 @@ pub fn text_field(x: f32, y: f32, w: f32, h: f32, value: &str, hint: &str, focus
 }
 
 pub fn edit_text(value: &mut String, max_len: usize) {
+    // Ctrl+V paste (import paths, join codes, passwords from a manager).
+    if (is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl))
+        && is_key_pressed(KeyCode::V)
+    {
+        if let Some(text) = macroquad::miniquad::window::clipboard_get() {
+            for c in text.chars() {
+                if !c.is_control() && value.chars().count() < max_len {
+                    value.push(c);
+                }
+            }
+        }
+    }
     while let Some(c) = get_char_pressed() {
         if !c.is_control() && value.chars().count() < max_len {
             value.push(c);

@@ -26,6 +26,7 @@ fn window_conf() -> Conf {
         window_height: std::env::var("SOWA_WINDOW").ok()
             .and_then(|v| v.split('x').nth(1).and_then(|h| h.parse().ok())).unwrap_or(720),
         icon: Some(ui::window_icon()),
+        high_dpi: true, // crisp at 125/150/200% Windows scaling
         ..Default::default()
     }
 }
@@ -351,6 +352,11 @@ async fn main() {
         }
     }
     loop {
+        if std::env::var("SOWA_WINDOW").is_err()
+            && (screen_width() < 1024.0 || screen_height() < 600.0)
+        {
+            request_new_screen_size(1024.0_f32.max(screen_width()), 600.0_f32.max(screen_height()));
+        }
         let dt = get_frame_time().min(0.05);
         if let Some(rx) = &ed.update_rx {
             if let Ok(result) = rx.try_recv() {

@@ -29,6 +29,7 @@ fn window_conf() -> Conf {
         window_height: std::env::var("SOWA_WINDOW").ok()
             .and_then(|v| v.split('x').nth(1).and_then(|h| h.parse().ok())).unwrap_or(720),
         icon: Some(ui::window_icon()),
+        high_dpi: true, // crisp at 125/150/200% Windows scaling
         ..Default::default()
     }
 }
@@ -693,6 +694,13 @@ async fn main() {
     }
 
     loop {
+        // Minimum usable window (fixed-pixel layouts break below this);
+        // SOWA_WINDOW QA renders are exempt.
+        if std::env::var("SOWA_WINDOW").is_err()
+            && (screen_width() < 1024.0 || screen_height() < 600.0)
+        {
+            request_new_screen_size(1024.0_f32.max(screen_width()), 600.0_f32.max(screen_height()));
+        }
         let dt = get_frame_time().min(0.05);
         // Poll background update check.
         if let Some(rx) = &update_rx {
@@ -1043,8 +1051,11 @@ async fn main() {
                             setup_launch = !setup_launch;
                         }
                         ui::label(cx - 272.0, cy + 138.0, "Adds a Windows Installed Apps entry with uninstaller.", 15.0, ui::L_MUTED);
-                        if !setup_msg.is_empty() && setup_msg.contains("failed") {
-                            ui::label(cx - 272.0, cy + 164.0, &setup_msg.clone(), 15.0, Color::new(0.78, 0.16, 0.16, 1.0));
+                        if !setup_msg.is_empty()
+                            && !matches!(setup_msg.as_str(), "Preparing..." | "Copying SowaStudios.exe...")
+                            && !setup_msg.starts_with("Sowa + Sowa Studios will be installed")
+                        {
+                            ui::label_fit(cx - 272.0, cy + 164.0, &setup_msg.clone(), 15.0, 544.0, Color::new(0.85, 0.35, 0.3, 1.0));
                         }
                         if ui::button_light(cx - 272.0, cy + 190.0, 260.0, 50.0, "Back", false) {
                             setup_step = 0;
@@ -2348,6 +2359,11 @@ async fn main() {
                     if !won && !chat_typing && is_key_pressed(KeyCode::Escape) {
                         paused = !paused;
                         sounds.click();
+                    }
+                    // Never strand a hidden/grabbed cursor over menus.
+                    if paused || won || !is_mouse_button_down(MouseButton::Right) {
+                        set_cursor_grab(false);
+                        show_mouse(true);
                     }
                     if !won && !paused {
                         g.time += dt;
